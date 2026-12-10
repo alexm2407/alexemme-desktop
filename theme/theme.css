@@ -1,0 +1,72 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: #158fa9;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body { background: linear-gradient(155deg, #d6c3a9 2%, #6badab 26%, #11708c 64%, #0c4665); }
+
+#art, #scenery {
+  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+body.graphic-fallback #art, body.graphic-fallback #scenery { visibility: hidden; }
+
+#graphic-status {
+  position: fixed;
+  z-index: 4;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  margin: 0;
+  padding: .6rem .85rem;
+  max-width: 70vw;
+  border-radius: .6rem;
+  color: #fff;
+  background: #112e42e6;
+  font-size: .85rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+#imported-wallpaper, #imported-ripple {
+  display: none;
+  position: fixed;
+  pointer-events: none;
+}
+
+.imported-theme #art, .imported-theme #scenery {
+  display: none;
+}
+
+.imported-theme #imported-wallpaper {
+  display: block;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #10191f;
+}
+
+.imported-theme #imported-ripple {
+  display: block;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  border: 2px solid rgba(255, 255, 255, .85);
+  border-radius: 50%;
+  box-shadow: 0 0 9px rgba(0, 0, 0, .3);
+  opacity: 0;
+}

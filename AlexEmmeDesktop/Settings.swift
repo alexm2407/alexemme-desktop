@@ -1,0 +1,376 @@
+import Foundation
+import SwiftUI
+
+struct ThemeManifest: Decodable {
+    let title: String
+    let adaptive: Bool
+    var groups: [ParameterGroup]
+}
+
+struct ParameterGroup: Decodable, Identifiable {
+    var id: String { name }
+    let name: String
+    let params: [ThemeParameter]
+}
+
+struct ThemeParameter: Decodable, Identifiable {
+    var id: String { key }
+    let key: String
+    let label: String
+    let hint: String?
+    let initial: Double
+    let minimum: Double?
+    let maximum: Double?
+    let step: Double?
+    let options: [String]?
+    let unit: String?
+    let format: String?
+
+    enum CodingKeys: String, CodingKey {
+        case key, label, hint, step, options, unit, format
+        case initial = "default"
+        case minimum = "min"
+        case maximum = "max"
+    }
+
+    init(key: String, label: String, initial: Double, minimum: Double, maximum: Double,
+         step: Double, unit: String? = nil, hint: String? = nil) {
+        self.key = key
+        self.label = label
+        self.initial = initial
+        self.minimum = minimum
+        self.maximum = maximum
+        self.step = step
+        self.unit = unit
+        self.hint = hint
+        self.format = nil
+        self.options = nil
+    }
+
+    func validated(_ value: Double) -> Double {
+        guard value.isFinite else { return initial }
+        if let options, !options.isEmpty {
+            return max(0, min(Double(options.count - 1), value.rounded()))
+        }
+        guard let minimum, let maximum, minimum <= maximum else { return initial }
+        return max(minimum, min(maximum, value))
+    }
+
+    func valueLabel(_ value: Double) -> String {
+        if ["dawnTime", "dayTime", "sunsetTime", "nightTime"].contains(key) {
+            let time = max(0, min(1439, Int(value)))
+            return String(format: "%02d:%02d", time / 60, time % 60)
+        }
+        switch format {
+        case "percent": return (value * 100).formatted(.number.precision(.fractionLength(0))) + "%"
+        case "percentValue": return value.formatted(.number.precision(.fractionLength(0))) + "%"
+        case "times": return value.formatted(.number.precision(.fractionLength(0...2))) + "×"
+        default:
+            let number = value.formatted(.number.precision(.fractionLength(0...2)))
+            return unit.map { number + " " + $0 } ?? number
+        }
+    }
+
+    var description: String? {
+        if ["dawnTime", "dayTime", "sunsetTime", "nightTime"].contains(key) { return nil }
+        return hint
+    }
+
+    var isTimerDuration: Bool {
+        ["workMinutes", "shortBreakMinutes", "longBreakMinutes"].contains(key)
+    }
+}
+
+@MainActor
+final class SettingsStore: ObservableObject {
+    static let generalID = "Generale"
+    private static let preferenceKey = "theme.AlexEmmeBeach.preferences"
+    private static let finderKey = "desktop.readFinderIcons"
+    private static let autoPauseKey = "desktop.pauseWhenCovered"
+    private let defaults: UserDefaults
+    private let parameters: [String: ThemeParameter]
+    private let initialValues: [String: Double]
+
+    let manifest: ThemeManifest
+    let brightness = ThemeParameter(key: "brightness", label: "Luminosità", initial: 100,
+                                    minimum: 30, maximum: 100, step: 1, unit: "%")
+    @Published private(set) var values: [String: Double]
+    @Published private(set) var finderEnabled: Bool
+    @Published private(set) var automaticPause: Bool
+    @Published var finderStatus = ""
+    @Published var wallpaperName: String?
+    var onWallpaperImport: (() -> Void)?
+    var onWallpaperReset: (() -> Void)?
+    @Published var selectedSection: String? = SettingsStore.generalID
+    @Published var confirmReset = false
+    var onValuesChange: (([String: Double], Bool) -> Void)?
+    var onFinderChange: ((Bool, Bool) -> Void)?
+    var onAutomaticPauseChange: ((Bool) -> Void)?
+
+    init(themeFolder: URL, defaults: UserDefaults = .standard) throws {
+        self.defaults = defaults
+        self.manifest = try JSONDecoder().decode(
+            ThemeManifest.self,
+            from: Data(contentsOf: themeFolder.appendingPathComponent("deskland.json"))
+        )
+        let params = manifest.groups.flatMap(\.params) + [brightness]
+        self.parameters = Dictionary(params.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let initialPairs = params.map { ($0.key, $0.initial) }
+        self.initialValues = Dictionary(initialPairs, uniquingKeysWith: { first, _ in first })
+        self.finderEnabled = defaults.object(forKey: Self.finderKey) as? Bool ?? true
+        self.automaticPause = defaults.object(forKey: Self.autoPauseKey) as? Bool ?? true
+        var restored = initialValues
+        let saved = defaults.dictionary(forKey: Self.preferenceKey) ?? [:]
+        for (key, parameter) in parameters {
+            if let value = (saved[key] as? NSNumber)?.doubleValue {
+                restored[key] = parameter.validated(value)
+            }
+        }
+        let storedSeed = (saved["seed"] as? NSNumber)?.doubleValue
+        restored["seed"] = storedSeed.flatMap { $0.isFinite && $0 >= 1 && $0 <= 9_999_999 ? $0.rounded() : nil }
+            ?? Double(Int.random(in: 1...9_999_999))
+        self.values = restored
+        defaults.set(restored, forKey: Self.preferenceKey)
+    }
+
+    var rendererValues: [String: Double] {
+        var renderer = values
+        renderer["adaptive"] = manifest.adaptive && finderEnabled ? 1 : 0
+        return renderer
+    }
+
+    func value(for parameter: ThemeParameter) -> Double {
+        values[parameter.key] ?? parameter.initial
+    }
+
+    func set(_ value: Double, for parameter: ThemeParameter) {
+        let key = parameter.key
+        guard parameters[key] != nil else { return }
+        let accepted = parameter.validated(value)
+        guard accepted != values[key] else { return }
+        values[key] = accepted
+        saveTheme(reset: false)
+    }
+
+    func setFinderEnabled(_ enabled: Bool) {
+        guard enabled != finderEnabled else { return }
+        finderEnabled = enabled
+        defaults.set(enabled, forKey: Self.finderKey)
+        onValuesChange?(rendererValues, false)
+        onFinderChange?(enabled, enabled)
+    }
+
+    func requestFinderAccess() {
+        if finderEnabled {
+            onFinderChange?(true, true)
+        } else {
+            setFinderEnabled(true)
+        }
+    }
+
+    func showFinderSettings() {
+        selectedSection = Self.generalID
+    }
+
+    func showTimerSettings() {
+        if let group = manifest.groups.first(where: { $0.params.contains(where: \.isTimerDuration) }) {
+            selectedSection = group.id
+        }
+    }
+
+    func setAutomaticPause(_ enabled: Bool) {
+        guard enabled != automaticPause else { return }
+        automaticPause = enabled
+        defaults.set(enabled, forKey: Self.autoPauseKey)
+        onAutomaticPauseChange?(enabled)
+    }
+
+    func resetAppearance() {
+        let seed = values["seed"]
+        values = initialValues
+        values["seed"] = seed
+        saveTheme(reset: true)
+    }
+
+    func regenerate() {
+        let oldSeed = Int(values["seed"] ?? 1)
+        let offset = Int.random(in: 1...9_999_998)
+        values["seed"] = Double((oldSeed - 1 + offset) % 9_999_999 + 1)
+        saveTheme(reset: false)
+    }
+
+    private func saveTheme(reset: Bool) {
+        defaults.set(values, forKey: Self.preferenceKey)
+        onValuesChange?(rendererValues, reset)
+    }
+}
+
+struct DesktopSettingsView: View {
+    @ObservedObject var settings: SettingsStore
+
+    private let sectionSymbols = ["slider.horizontal.3", "sun.max", "water.waves", "beach.umbrella",
+                                  "sailboat", "hare", "clock"]
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $settings.selectedSection) {
+                Label(SettingsStore.generalID, systemImage: "gearshape")
+                    .tag(SettingsStore.generalID)
+                ForEach(Array(settings.manifest.groups.enumerated()), id: \.element.id) { index, group in
+                    Label(group.name, systemImage: sectionSymbols.indices.contains(index) ? sectionSymbols[index] : "slider.horizontal.3")
+                        .tag(group.id)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 250)
+        } detail: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let group = settings.manifest.groups.first(where: { $0.id == settings.selectedSection }) {
+                        Text(group.name).font(.title2.weight(.semibold))
+                        let durations = group.params.filter(\.isTimerDuration)
+                        let otherParameters = group.params.filter { !$0.isTimerDuration }
+                        if !durations.isEmpty {
+                            controls(for: durations)
+                            Text("Le modifiche si applicano dalla prossima fase o dopo aver premuto Azzera.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        if !otherParameters.isEmpty {
+                            controls(for: otherParameters)
+                        }
+                    } else {
+                        Text(settings.manifest.title).font(.title2.weight(.semibold))
+                        general
+                    }
+                }
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .id(settings.selectedSection)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .frame(minWidth: 690, minHeight: 485)
+        .confirmationDialog("Ripristinare le impostazioni del tema?", isPresented: $settings.confirmReset, titleVisibility: .visible) {
+            Button("Ripristina", role: .destructive) { settings.resetAppearance() }
+            Button("Annulla", role: .cancel) {}
+        }
+    }
+
+    private var general: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            controls(for: [settings.brightness])
+            GroupBox("Sfondo") {
+                HStack {
+                    Text(settings.wallpaperName ?? settings.manifest.title)
+                    Spacer()
+                    if settings.wallpaperName != nil {
+                        Button("Ripristina AlexEmme Beach") { settings.onWallpaperReset?() }
+                    }
+                    Button("Importa sfondo…") { settings.onWallpaperImport?() }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+            }
+            GroupBox("Scrivania") {
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle("Adatta la costa alle icone del Finder", isOn: Binding(
+                        get: { settings.finderEnabled }, set: settings.setFinderEnabled
+                    ))
+                    Text(settings.finderStatus.isEmpty
+                         ? "Le icone vicine condividono un’isola. Finché Finder non fornisce le posizioni, vedi un arcipelago dimostrativo."
+                         : settings.finderStatus)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if settings.finderEnabled {
+                        Button("Consenti accesso al Finder", action: settings.requestFinderAccess)
+                    }
+                    Divider()
+                    Toggle("Sospendi l’animazione quando una finestra copre lo schermo", isOn: Binding(
+                        get: { settings.automaticPause }, set: settings.setAutomaticPause
+                    ))
+                    Text("Per lasciare le finestre nascoste quando fai clic sullo sfondo, apri Scrivania e Dock nelle Impostazioni di Sistema e scegli Solo in Stage Manager per il clic sullo sfondo. Stage Manager deve essere spento.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+            }
+            HStack {
+                Button("Rigenera la costa", action: settings.regenerate)
+                Spacer()
+                Button("Ripristina impostazioni…") { settings.confirmReset = true }
+            }
+        }
+    }
+
+    private func controls(for params: [ThemeParameter]) -> some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(params) { parameter in
+                    parameterRow(parameter)
+                    if parameter.id != params.last?.id { Divider() }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+        }
+    }
+
+    @ViewBuilder
+    private func parameterRow(_ parameter: ThemeParameter) -> some View {
+        let binding = Binding(get: { settings.value(for: parameter) }, set: { settings.set($0, for: parameter) })
+        VStack(alignment: .leading, spacing: 4) {
+            if let options = parameter.options {
+                Picker(parameter.label, selection: binding) {
+                    ForEach(Array(options.enumerated()), id: \.offset) { index, name in
+                        Text(name).tag(Double(index))
+                    }
+                }
+                .pickerStyle(.menu)
+            } else if let minimum = parameter.minimum, let maximum = parameter.maximum,
+                      let step = parameter.step, minimum < maximum, step > 0 {
+                if parameter.isTimerDuration {
+                    durationRow(parameter, range: Int(minimum)...Int(maximum), value: binding)
+                } else {
+                    HStack {
+                        Text(parameter.label)
+                        Spacer()
+                        Text(parameter.valueLabel(binding.wrappedValue))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: binding, in: minimum...maximum, step: step) {
+                        Text(parameter.label)
+                    }
+                    .labelsHidden()
+                }
+            }
+            if let description = parameter.description {
+                Text(description)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func durationRow(_ parameter: ThemeParameter, range: ClosedRange<Int>, value: Binding<Double>) -> some View {
+        let minutes = Binding(get: { Int(value.wrappedValue.rounded()) }, set: { value.wrappedValue = Double($0) })
+        return HStack {
+            Text(parameter.label)
+            Spacer()
+            TextField(parameter.label, value: minutes, format: .number.grouping(.never))
+                .labelsHidden()
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+                .frame(width: 52)
+                .accessibilityLabel("\(parameter.label) in minuti")
+            Text("min").foregroundStyle(.secondary)
+            Stepper(parameter.label, value: minutes, in: range)
+                .labelsHidden()
+        }
+    }
+}

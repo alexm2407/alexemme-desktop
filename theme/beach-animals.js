@@ -1,0 +1,222 @@
+// Derivato da Deskland Preview (GPL-3.0). Crediti e modifiche in NOTICE.txt.
+'use strict';
+
+const kayaks = [];
+function spawnKayak() {
+  for (let t = 0; t < 400; t++) {
+    const x = 60 + Math.random() * (W - 120), y = 60 + Math.random() * (H - 120);
+    if (curS(x, y) > 130 && worldClear(x, y, 35) && kayaks.every(k => Math.hypot(k.x - x, k.y - y) > 160))
+      return { x, y, h: Math.random() * Math.PI * 2, v: 7 + Math.random() * 4, ph: Math.random() * 6, wander: Math.random() * 100, fade: 0 };
+  }
+  return null;
+}
+function syncKayaks() {
+  const want = Math.max(0, Math.min(4, Math.round(P.kayaks)));
+  while (kayaks.length > want) kayaks.pop();
+  while (kayaks.length < want) { const k = spawnKayak(); if (!k) break; kayaks.push(k); }
+}
+function clickKayak(x, y) {
+  if (!P.kayaks) return false;
+  for (let i = kayaks.length - 1; i >= 0; i--) {
+    const boat = kayaks[i], dx = x - boat.x, dy = y - boat.y;
+    if (dx * dx + dy * dy > 26 * 26) continue;
+    const cosine = Math.cos(boat.h), sine = Math.sin(boat.h);
+    const forward = dx * cosine + dy * sine;
+    const across = dy * cosine - dx * sine;
+    if ((forward / 24) ** 2 + (across / 7) ** 2 > 1 && (Math.abs(forward) > 7 || Math.abs(across) > 19)) continue;
+    boat.paddleBoost ||= 1.1;
+    return true;
+  }
+  return false;
+}
+
+function stepKayaks(dt, surge = null) {
+  const clearance = 64; // 船身长 44px，连同划桨留出安全间距。
+  const plans = [];
+  for (let i = 0; i < kayaks.length; i++) {
+    const k = kayaks[i];
+    let heading = k.h;
+    const ax = k.x + Math.cos(k.h) * 70, ay = k.y + Math.sin(k.h) * 70;
+    const margin = ax < 40 || ay < 40 || ax > W - 40 || ay > H - 40 || !worldClear(ax, ay, 40);
+    if (curS(ax, ay) < 150 || margin) {
+      // 转向更深的水 / 画面中间
+      let gx = curS(k.x + 10, k.y) - curS(k.x - 10, k.y), gy = curS(k.x, k.y + 10) - curS(k.x, k.y - 10);
+      if (margin) { gx += (W / 2 - k.x) * 0.02; gy += ((H) / 2 - k.y) * 0.02; }
+      let d = Math.atan2(gy, gx) - k.h;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      heading += Math.sign(d) * Math.min(Math.abs(d), 0.7 * dt);
+    } else {
+      k.wander += dt * 0.3;
+      heading += (vnoise(k.wander, i * 10) - 0.5) * 0.25 * dt;
+    }
+    const fx = Math.cos(k.h), fy = Math.sin(k.h);
+    let steerX = Math.cos(heading), steerY = Math.sin(heading), speed = 1, avoiding = false;
+    for (let j = 0; j < kayaks.length; j++) {
+      if (i === j) continue;
+      const other = kayaks[j], dx = other.x - k.x, dy = other.y - k.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > 210) continue;
+      const rvx = Math.cos(other.h) * other.v - fx * k.v;
+      const rvy = Math.sin(other.h) * other.v - fy * k.v;
+      const closing = dx * rvx + dy * rvy;
+      const ahead = Math.max(0, Math.min(7, -closing / Math.max(.01, rvx * rvx + rvy * rvy)));
+      const closest = Math.hypot(dx + rvx * ahead, dy + rvy * ahead);
+      const risk = Math.max(0, Math.min(1, (110 - distance) / 46),
+        closing < 0 ? (1 - Math.min(1, closest / 90)) * (1 - ahead / 8) : 0);
+      if (risk <= 0) continue;
+      avoiding = true;
+      // 相向时都向自己的右侧绕行；交叉或追尾时同时远离另一艘船。
+      const awayX = distance > .001 ? -dx / distance : -fy;
+      const awayY = distance > .001 ? -dy / distance : fx;
+      steerX += (awayX * 2 - fy * 1.6) * risk;
+      steerY += (awayY * 2 + fx * 1.6) * risk;
+      if (dx * fx + dy * fy > 0 && closing < 0)
+        speed = Math.min(speed, .25 + .75 * Math.max(0, Math.min(1, (distance - clearance) / 50)));
+    }
+    if (avoiding) {
+      const d = Math.atan2(Math.sin(Math.atan2(steerY, steerX) - k.h), Math.cos(Math.atan2(steerY, steerX) - k.h));
+      heading = k.h + Math.sign(d) * Math.min(Math.abs(d), dt);
+    }
+    const paddle = Math.min(1, k.paddleBoost || 0);
+    if (paddle) k.paddleBoost = Math.max(0, k.paddleBoost - dt);
+    const push = surge ? window.BeachSurge.undertow(surge, curS(k.x, k.y)) : 0;
+    let pushX = 0, pushY = 0;
+    if (push > 0) {
+      const [seaX, seaY] = seaward(k.x, k.y);
+      pushX = -seaX * push * 21;
+      pushY = -seaY * push * 21;
+      const nextX = k.x + pushX * dt, nextY = k.y + pushY * dt;
+      if (curS(nextX, nextY) < 70 || !worldClear(nextX, nextY, clearance / 2)) pushX = pushY = 0;
+      heading += (Math.cos(heading) * seaY - Math.sin(heading) * seaX) * push * dt * 1.7;
+    }
+    k.ph = (k.ph + dt * (2.4 + paddle * 6 + push * 2)) % (Math.PI * 2);
+    const v = k.v * (0.75 + 0.25 * Math.abs(Math.sin(k.ph))) * speed * (1 + paddle * 0.65);
+    plans.push({ h: heading, dx: (Math.cos(heading) * v + pushX) * dt, dy: (Math.sin(heading) * v + pushY) * dt });
+  }
+  // 根据同一帧的路线检查最近间距。极端相遇时减速，继续转向，不推开或瞬移船只。
+  for (let pass = 0; pass < kayaks.length; pass++) {
+    for (let i = 0; i < kayaks.length; i++) for (let j = i + 1; j < kayaks.length; j++) {
+      const a = plans[i], b = plans[j], dx = kayaks[j].x - kayaks[i].x, dy = kayaks[j].y - kayaks[i].y;
+      const vx = b.dx - a.dx, vy = b.dy - a.dy, vv = vx * vx + vy * vy;
+      const dot = dx * vx + dy * vy;
+      if (dot >= 0 || vv < 1e-12) continue;
+      const closestAt = Math.max(0, Math.min(1, -dot / vv));
+      if (Math.hypot(dx + vx * closestAt, dy + vy * closestAt) >= clearance) continue;
+      const gap = dx * dx + dy * dy - clearance * clearance;
+      const fraction = gap <= 0 ? 0 : Math.max(0, Math.min(1, gap / (-dot + Math.sqrt(Math.max(0, dot * dot - vv * gap))) - .001));
+      a.dx *= fraction; a.dy *= fraction; b.dx *= fraction; b.dy *= fraction;
+    }
+  }
+  for (let i = kayaks.length - 1; i >= 0; i--) {
+    const k = kayaks[i], plan = plans[i];
+    k.h = plan.h; k.x += plan.dx; k.y += plan.dy;
+    if (curS(k.x, k.y) < 40 || !worldClear(k.x, k.y, 25)) { const n = spawnKayak(); if (n) kayaks[i] = n; else kayaks.splice(i, 1); }   // 被陆地"吞掉"就换个地方出现
+  }
+}
+
+/* ======================================================================
+   海鸟：在画面上空滑翔，时而盘旋、时而扇几下翅膀；飞出画面会兜回来
+   ====================================================================== */
+const birds = [];
+const gullStartleDuration = 1.05;
+const turnToward = (h, target, rate) => { let d = target - h; d = Math.atan2(Math.sin(d), Math.cos(d)); return h + Math.sign(d) * Math.min(Math.abs(d), rate); };
+function spawnBird(fromEdge) {
+  const H2 = H;
+  let x = Math.random() * W, y = Math.random() * H2;
+  if (fromEdge) {                                    // 从画面外飞进来
+    const side = Math.floor(Math.random() * 4);
+    if (side === 0) x = -40; else if (side === 1) x = W + 40; else if (side === 2) y = -40; else y = H2 + 40;
+  }
+  const h = Math.atan2(H2 / 2 - y, W / 2 - x) + (Math.random() - 0.5) * 1.2;
+  return { x, y, h, v: 36 + Math.random() * 16, mode: 0, modeT: 2 + Math.random() * 4, ph: 0, flap: false, flapT: Math.random() * 3, wander: Math.random() * 100 };
+}
+function syncBirds(fromEdge = true) {
+  const want = Math.max(0, Math.min(8, Math.round(P.birds)));
+  while (birds.length > want) birds.pop();
+  while (birds.length < want) birds.push(spawnBird(fromEdge));
+}
+
+// Use the same body, tail, and wing profiles as the shader, with extra room for a click.
+function gullHit(bird, x, y) {
+  const c = Math.cos(bird.h), s = Math.sin(bird.h);
+  const forward = c * x + s * y, side = Math.abs(-s * x + c * y);
+  const tolerance = 2.8;
+  const body = (Math.hypot((forward - 0.8) / 6.2, side / 1.9) - 1) * 1.9;
+  const tail = Math.max(side - 1.4 - (-forward - 4) * 0.25, -forward - 8.5, forward + 4);
+  const reach = 15 * (0.68 + 0.32 * Math.cos(bird.ph));
+  const tip = Math.max(0, Math.min(1, (side - 1) / reach));
+  const lead = 1 + 1.3 * Math.sin(tip * Math.PI) - 4 * tip * tip;
+  const chord = 4.4 - 3.1 * tip;
+  const wing = Math.max(forward - lead, lead - chord - forward, side - reach - 1);
+  const beak = Math.hypot(forward - 7.2, side) - 0.9;
+  return Math.min(body, tail, wing, beak) <= tolerance;
+}
+
+function clickGull(x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= W || y >= H) return false;
+  let clicked = null;
+  let nearest = 21 * 21;
+  for (const bird of birds) {
+    const dx = x - bird.x, dy = y - bird.y;
+    const distance = dx * dx + dy * dy;
+    if (distance < nearest && gullHit(bird, dx, dy)) {
+      clicked = bird;
+      nearest = distance;
+    }
+  }
+  if (!clicked) return false;
+  if (!clicked.startle) {
+    const s = Math.sin(clicked.h), c = Math.cos(clicked.h);
+    const side = c * (y - clicked.y) - s * (x - clicked.x);
+    const towardCenter = c * (H / 2 - clicked.y) - s * (W / 2 - clicked.x);
+    const turn = Math.abs(side) > 0.8 ? -Math.sign(side) : (towardCenter < 0 ? -1 : 1);
+    clicked.startle = { remaining: gullStartleDuration, turn };
+  }
+  return true;
+}
+
+function stepBirds(dt, surge = null) {
+  const H2 = H, m = 90;
+  birds.forEach((b, i) => {
+    if ((b.modeT -= dt) <= 0) {                       // 换一种飞法：直飞 / 向左或向右盘旋
+      b.mode = Math.random() < 0.4 ? (Math.random() < 0.5 ? -1 : 1) : 0;
+      b.modeT = b.mode ? 4 + Math.random() * 6 : 3 + Math.random() * 5;
+    }
+    b.wander += dt * 0.4;
+    if (b.x < -m || b.x > W + m || b.y < -m || b.y > H2 + m)
+      b.h = turnToward(b.h, Math.atan2(H2 / 2 - b.y, W / 2 - b.x), 1.3 * dt);
+    else b.h += (b.mode * 0.55 + (vnoise(b.wander, i * 7.3) - 0.5) * 0.8) * dt;
+    if (!surge) b.evadedWave = false;
+    else if (surge.warning && !b.evadedWave) {
+      const depth = curS(b.x, b.y);
+      if (Math.abs(depth - surge.crest) < 42) {
+        const [seaX, seaY] = seaward(b.x, b.y);
+        const turn = Math.cos(b.h) * seaY - Math.sin(b.h) * seaX;
+        b.startle ||= { remaining: gullStartleDuration, turn: turn < 0 ? -1 : 1 };
+        b.evadedWave = true;
+      }
+    }
+    let startle = 0;
+    if (b.startle) {
+      b.startle.remaining = Math.max(0, b.startle.remaining - dt);
+      startle = Math.sin(Math.PI * b.startle.remaining / gullStartleDuration);
+      b.h += b.startle.turn * startle * 0.88 * dt;
+      if (b.startle.remaining === 0) b.startle = null;
+    }
+    if ((b.flapT -= dt) <= 0) { b.flap = !b.flap; b.flapT = b.flap ? 0.8 + Math.random() * 1.2 : 2.5 + Math.random() * 4; }
+    if (b.flap || startle > 0 || Math.cos(b.ph) < 0.97) b.ph = (b.ph + dt * (9 + startle * 10)) % (Math.PI * 2);
+    const v = b.v * ((b.flap ? 1.15 : 1) + startle * 0.26);
+    b.x += Math.cos(b.h) * v * dt; b.y += Math.sin(b.h) * v * dt;
+  });
+}
+
+
+/* ======================================================================
+   游泳的人
+   ====================================================================== */
+// 离岸方向（陆地场的梯度，指向海）
+function seaward(x, y) {
+  const gx = curS(x + 8, y) - curS(x - 8, y), gy = curS(x, y + 8) - curS(x, y - 8), l = Math.hypot(gx, gy) || 1;
+  return [gx / l, gy / l];
+}
+const inScreen = (x, y, m) => x > m && y > m && x < W - m && y < H - m;

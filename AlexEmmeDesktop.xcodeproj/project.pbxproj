@@ -1,0 +1,124 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 77;
+ objects = {
+  ACED00000000000000000001 = {
+   isa = PBXProject;
+   attributes = { LastSwiftUpdateCheck = 2720; LastUpgradeCheck = 2720; };
+   buildConfigurationList = ACED00000000000000000012;
+   compatibilityVersion = "Xcode 16.0";
+   developmentRegion = it;
+   hasScannedForEncodings = 0;
+   knownRegions = (it, Base);
+   mainGroup = ACED00000000000000000002;
+   productRefGroup = ACED00000000000000000003;
+   projectDirPath = "";
+   projectRoot = "";
+   targets = (ACED00000000000000000004);
+  };
+  ACED00000000000000000002 = {
+   isa = PBXGroup;
+   children = (ACED00000000000000000005, ACED00000000000000000006,
+               ACED00000000000000000007, ACED00000000000000000008, ACED00000000000000000003);
+   sourceTree = "<group>";
+  };
+  ACED00000000000000000003 = {
+   isa = PBXGroup;
+   children = (ACED00000000000000000009);
+   name = Products;
+   sourceTree = "<group>";
+  };
+  ACED00000000000000000004 = {
+   isa = PBXNativeTarget;
+   buildConfigurationList = ACED00000000000000000013;
+   buildPhases = (ACED0000000000000000000A, ACED0000000000000000000B, ACED0000000000000000000C);
+   buildRules = ();
+   dependencies = ();
+   fileSystemSynchronizedGroups = (ACED00000000000000000005);
+   name = AlexEmmeDesktop;
+   productName = "AlexEmme Desktop";
+   productReference = ACED00000000000000000009;
+   productType = "com.apple.product-type.application";
+  };
+  ACED00000000000000000005 = {
+   isa = PBXFileSystemSynchronizedRootGroup;
+   explicitFileTypes = {};
+   explicitFolders = ();
+   path = AlexEmmeDesktop;
+   sourceTree = "<group>";
+  };
+  ACED00000000000000000006 = { isa = PBXFileReference; lastKnownFileType = folder; path = theme; sourceTree = "<group>"; };
+  ACED00000000000000000007 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+  ACED00000000000000000008 = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AlexEmmeDesktop.entitlements; sourceTree = "<group>"; };
+  ACED00000000000000000009 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = "AlexEmme Desktop.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+  ACED0000000000000000000A = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  ACED0000000000000000000B = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  ACED0000000000000000000C = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (ACED0000000000000000000D); runOnlyForDeploymentPostprocessing = 0; };
+  ACED0000000000000000000D = { isa = PBXBuildFile; fileRef = ACED00000000000000000006; };
+  ACED0000000000000000000E = {
+   isa = XCBuildConfiguration;
+   name = Debug;
+   buildSettings = {
+    ALWAYS_SEARCH_USER_PATHS = NO;
+    SDKROOT = macosx;
+    MACOSX_DEPLOYMENT_TARGET = "14.0";
+    SWIFT_VERSION = "5.0";
+    SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+   };
+  };
+  ACED0000000000000000000F = {
+   isa = XCBuildConfiguration;
+   name = Release;
+   buildSettings = {
+    ALWAYS_SEARCH_USER_PATHS = NO;
+    SDKROOT = macosx;
+    MACOSX_DEPLOYMENT_TARGET = "14.0";
+    SWIFT_VERSION = "5.0";
+    SWIFT_COMPILATION_MODE = wholemodule;
+    SWIFT_OPTIMIZATION_LEVEL = "-O";
+   };
+  };
+  ACED00000000000000000010 = {
+   isa = XCBuildConfiguration;
+   name = Debug;
+   buildSettings = {
+    CODE_SIGN_ENTITLEMENTS = AlexEmmeDesktop.entitlements;
+    CODE_SIGN_IDENTITY = "-";
+    CODE_SIGN_STYLE = Manual;
+    COMBINE_HIDPI_IMAGES = YES;
+    ENABLE_HARDENED_RUNTIME = YES;
+    GENERATE_INFOPLIST_FILE = NO;
+    INFOPLIST_FILE = Info.plist;
+    PRODUCT_BUNDLE_IDENTIFIER = it.alexemme.desktop;
+    PRODUCT_NAME = "AlexEmme Desktop";
+   };
+  };
+  ACED00000000000000000011 = {
+   isa = XCBuildConfiguration;
+   name = Release;
+   buildSettings = {
+    CODE_SIGN_ENTITLEMENTS = AlexEmmeDesktop.entitlements;
+    CODE_SIGN_IDENTITY = "-";
+    CODE_SIGN_STYLE = Manual;
+    COMBINE_HIDPI_IMAGES = YES;
+    ENABLE_HARDENED_RUNTIME = YES;
+    GENERATE_INFOPLIST_FILE = NO;
+    INFOPLIST_FILE = Info.plist;
+    PRODUCT_BUNDLE_IDENTIFIER = it.alexemme.desktop;
+    PRODUCT_NAME = "AlexEmme Desktop";
+   };
+  };
+  ACED00000000000000000012 = {
+   isa = XCConfigurationList; buildConfigurations = (ACED0000000000000000000E, ACED0000000000000000000F);
+   defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+  };
+  ACED00000000000000000013 = {
+   isa = XCConfigurationList; buildConfigurations = (ACED00000000000000000010, ACED00000000000000000011);
+   defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+  };
+ };
+ rootObject = ACED00000000000000000001;
+}

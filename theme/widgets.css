@@ -1,0 +1,151 @@
+.beach-widgets {
+  position: fixed;
+  z-index: 4;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  color: #fff5dd;
+  font: 400 14px/1.2 system-ui, sans-serif;
+}
+
+.beach-widget {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: min(var(--widget-width), var(--widget-space, 100vw));
+  padding: .8em .95em;
+  border: 1px solid rgba(255, 242, 210, .3);
+  border-radius: 1.15em;
+  background: rgba(15, 54, 60, .9);
+  box-shadow: 0 3px 14px rgba(13, 36, 44, .23);
+  visibility: hidden;
+}
+
+.beach-widget[data-positioned] {
+  visibility: visible;
+}
+
+.beach-widget[data-animate] {
+  transition: transform 160ms ease-out;
+}
+
+.beach-widget[hidden] {
+  display: none;
+}
+
+.beach-widget--clock {
+  --widget-width: 20em;
+  color: #fff8e6;
+}
+
+.beach-widget__time {
+  display: block;
+  font-size: var(--clock-time-size, 2.45em);
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.055em;
+  white-space: nowrap;
+}
+
+.beach-widget__date {
+  display: block;
+  min-height: 1.2em;
+  margin-top: .48em;
+  color: #f4e8d0;
+  font-size: .94em;
+}
+
+.beach-widget--timer {
+  --widget-width: 222px;
+}
+
+.beach-widget--timer[data-complete] {
+  border-color: #ffce82;
+}
+
+.beach-widget__timer-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-height: 1.2em;
+  color: #ffdc9c;
+}
+
+.beach-widget__sessions {
+  color: #ede3cb;
+  font-size: .79em;
+}
+
+.beach-widget__remaining {
+  display: block;
+  margin-top: 5px;
+  font-size: 2em;
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.04em;
+}
+
+.beach-widget__status {
+  min-height: 1.2em;
+  margin: 4px 0 7px;
+  color: #f4e8d0;
+  font-size: .8em;
+}
+
+.beach-widget--timer[data-complete] .beach-widget__status {
+  color: #ffdc9c;
+  font-weight: 600;
+}
+
+.beach-widget__commands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.beach-widget__commands button {
+  min-width: 0;
+  min-height: 28px;
+  padding: .3em .55em;
+  border: 1px solid rgba(255, 242, 210, .38);
+  border-radius: .6em;
+  background: transparent;
+  color: #fff5dd;
+  cursor: pointer;
+  font: inherit;
+  font-size: .86em;
+  line-height: 1.1;
+  pointer-events: auto;
+}
+
+.beach-widget__commands button:first-child {
+  flex: 1;
+  border-color: transparent;
+  background: #ffe2aa;
+  color: #243f3d;
+  font-weight: 650;
+}
+
+.beach-widget__commands button:hover,
+.beach-widget__commands button:active {
+  background: #fff2d6;
+  color: #243f3d;
+}
+
+.beach-widget__commands button:focus-visible {
+  outline: 2px solid #fff5dd;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beach-widget[data-animate] {
+    transition: none;
+  }
+}

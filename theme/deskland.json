@@ -1,0 +1,680 @@
+{
+  "title": "AlexEmme Beach",
+  "adaptive": true,
+  "groups": [
+    {
+      "name": "Preset e prestazioni",
+      "params": [
+        {
+          "key": "preset",
+          "label": "Preset",
+          "options": [
+            "Relax",
+            "Vivace",
+            "Essenziale"
+          ],
+          "default": 0,
+          "hint": "Scegli una combinazione. Il valore «Da preset» segue la combinazione selezionata."
+        },
+        {
+          "key": "quality",
+          "label": "Qualità grafica",
+          "options": [
+            "Da preset",
+            "Bassa",
+            "Bilanciata",
+            "Alta"
+          ],
+          "default": 0
+        },
+        {
+          "key": "interactiveEffects",
+          "label": "Effetti del puntatore",
+          "options": [
+            "No",
+            "Sì"
+          ],
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "Luce e orari",
+      "params": [
+        {
+          "key": "daylightMode",
+          "label": "Illuminazione",
+          "options": [
+            "Automatica",
+            "Alba",
+            "Giorno",
+            "Tramonto",
+            "Notte"
+          ],
+          "default": 0
+        },
+        {
+          "key": "daylightIntensity",
+          "label": "Intensità della luce",
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "default": 55,
+          "format": "percentValue"
+        },
+        {
+          "key": "dawnTime",
+          "label": "Centro della transizione all’alba",
+          "min": 0,
+          "max": 1435,
+          "step": 5,
+          "default": 360,
+          "unit": "min",
+          "hint": "Minuti dalla mezzanotte. 360 = 06:00, 720 = 12:00, 1080 = 18:00."
+        },
+        {
+          "key": "dayTime",
+          "label": "Centro della transizione al giorno",
+          "min": 0,
+          "max": 1435,
+          "step": 5,
+          "default": 480,
+          "unit": "min",
+          "hint": "Minuti dalla mezzanotte. 360 = 06:00, 720 = 12:00, 1080 = 18:00."
+        },
+        {
+          "key": "sunsetTime",
+          "label": "Centro della transizione al tramonto",
+          "min": 0,
+          "max": 1435,
+          "step": 5,
+          "default": 1080,
+          "unit": "min",
+          "hint": "Minuti dalla mezzanotte. 360 = 06:00, 720 = 12:00, 1080 = 18:00."
+        },
+        {
+          "key": "nightTime",
+          "label": "Centro della transizione alla notte",
+          "min": 0,
+          "max": 1435,
+          "step": 5,
+          "default": 1260,
+          "unit": "min",
+          "hint": "Minuti dalla mezzanotte. 360 = 06:00, 720 = 12:00, 1080 = 18:00."
+        }
+      ]
+    },
+    {
+      "name": "Mare e onde",
+      "params": [
+        {
+          "key": "waterPalette",
+          "label": "Palette del mare",
+          "options": [
+            "Turchese",
+            "Laguna di giada",
+            "Oltremare"
+          ],
+          "default": 0
+        },
+        {
+          "key": "speed",
+          "label": "Velocità delle onde",
+          "options": [
+            "Da preset",
+            "5 px/s",
+            "9 px/s",
+            "14 px/s",
+            "18 px/s",
+            "22 px/s",
+            "28 px/s",
+            "36 px/s",
+            "46 px/s",
+            "58 px/s"
+          ],
+          "default": 0
+        },
+        {
+          "key": "wave",
+          "label": "Intensità delle onde",
+          "min": 0.4,
+          "max": 3.2,
+          "step": 0.1,
+          "default": 1.6,
+          "format": "times"
+        },
+        {
+          "key": "frequency",
+          "label": "Frequenza delle onde",
+          "min": 40,
+          "max": 180,
+          "step": 5,
+          "default": 100,
+          "format": "percentValue"
+        },
+        {
+          "key": "foam",
+          "label": "Schiuma",
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "default": 100,
+          "format": "percentValue"
+        },
+        {
+          "key": "reflections",
+          "label": "Riflessi",
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "default": 100,
+          "format": "percentValue"
+        },
+        {
+          "key": "shallow",
+          "label": "Estensione del mare poco profondo",
+          "min": 120,
+          "max": 700,
+          "step": 5,
+          "default": 260,
+          "unit": "px"
+        },
+        {
+          "key": "shoal",
+          "label": "Ampiezza dei bassi fondali trasparenti",
+          "min": 0,
+          "max": 300,
+          "step": 5,
+          "default": 110,
+          "unit": "px"
+        },
+        {
+          "key": "shoalAlpha",
+          "label": "Trasparenza dei bassi fondali",
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "default": 100,
+          "format": "percentValue"
+        },
+        {
+          "key": "tsunami",
+          "label": "Effetto Tsunami",
+          "options": [
+            "Disattivo",
+            "Attivo"
+          ],
+          "default": 0,
+          "hint": "Aggiunge una grande onda che supera la riva e si ritira, circa ogni 42 secondi."
+        },
+        {
+          "key": "tsunamiIntensity",
+          "label": "Intensità dello Tsunami",
+          "min": 20,
+          "max": 100,
+          "step": 5,
+          "default": 75,
+          "format": "percentValue",
+          "hint": "Aumenta l’altezza visiva del fronte e quanto si spinge sulla sabbia."
+        }
+      ]
+    },
+    {
+      "name": "Sabbia e costa",
+      "params": [
+        {
+          "key": "sandPalette",
+          "label": "Palette della sabbia",
+          "options": [
+            "Conchiglia",
+            "Miele",
+            "Rosa cipria",
+            "Avorio"
+          ],
+          "default": 0
+        },
+        {
+          "key": "sigma",
+          "label": "Distanza della costa dalle icone",
+          "min": 40,
+          "max": 200,
+          "step": 1,
+          "default": 85,
+          "unit": "px"
+        },
+        {
+          "key": "warp",
+          "label": "Irregolarità della costa",
+          "min": 0,
+          "max": 80,
+          "step": 1,
+          "default": 34
+        },
+        {
+          "key": "decorationDensity",
+          "label": "Densità degli elementi",
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "default": 50,
+          "format": "percentValue"
+        },
+        {
+          "key": "palms",
+          "label": "Palme",
+          "options": [
+            "Da preset",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10"
+          ],
+          "default": 0
+        },
+        {
+          "key": "kayaks",
+          "label": "Kayak",
+          "options": [
+            "Da preset",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "default": 0
+        },
+        {
+          "key": "birds",
+          "label": "Gabbiani",
+          "options": [
+            "Da preset",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+          ],
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "Barche a vela e faro",
+      "params": [
+        {
+          "key": "sailboats",
+          "label": "Mostra le barche a vela",
+          "options": [
+            "No",
+            "Sì"
+          ],
+          "default": 1
+        },
+        {
+          "key": "sailboatCount",
+          "label": "Numero di barche",
+          "options": [
+            "Da preset",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+          ],
+          "default": 0
+        },
+        {
+          "key": "sailboatSpeed",
+          "label": "Velocità delle barche",
+          "options": [
+            "Da preset",
+            "Ferme",
+            "Lenta",
+            "Moderata",
+            "Normale",
+            "Rapida",
+            "Molto rapida"
+          ],
+          "default": 0
+        },
+        {
+          "key": "lighthouse",
+          "label": "Mostra il faro",
+          "options": [
+            "Da preset",
+            "No",
+            "Sì"
+          ],
+          "default": 0
+        },
+        {
+          "key": "lighthouseIntensity",
+          "label": "Intensità del fascio",
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "default": 65,
+          "format": "percentValue"
+        },
+        {
+          "key": "lighthouseSpeed",
+          "label": "Velocità di rotazione",
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "default": 50,
+          "format": "percentValue"
+        }
+      ]
+    },
+    {
+      "name": "Animali e passeggiatori",
+      "params": [
+        {
+          "key": "walkers",
+          "label": "Mostra i passeggiatori",
+          "options": [
+            "No",
+            "Sì"
+          ],
+          "default": 1
+        },
+        {
+          "key": "walkerCount",
+          "label": "Numero di passeggiatori",
+          "options": [
+            "Da preset",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10"
+          ],
+          "default": 0
+        },
+        {
+          "key": "walkerSpeed",
+          "label": "Velocità dei passeggiatori",
+          "options": [
+            "Da preset",
+            "Fermi",
+            "Lenta",
+            "Moderata",
+            "Normale",
+            "Rapida",
+            "Molto rapida"
+          ],
+          "default": 0
+        },
+        {
+          "key": "crabs",
+          "label": "Mostra i granchi",
+          "options": [
+            "No",
+            "Sì"
+          ],
+          "default": 1
+        },
+        {
+          "key": "crabCount",
+          "label": "Numero di granchi",
+          "options": [
+            "Da preset",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10"
+          ],
+          "default": 0
+        },
+        {
+          "key": "crabSpeed",
+          "label": "Velocità dei granchi",
+          "options": [
+            "Da preset",
+            "Fermi",
+            "Lenta",
+            "Moderata",
+            "Normale",
+            "Rapida",
+            "Molto rapida"
+          ],
+          "default": 0
+        },
+        {
+          "key": "pelicans",
+          "label": "Mostra i pellicani",
+          "options": [
+            "No",
+            "Sì"
+          ],
+          "default": 1
+        },
+        {
+          "key": "pelicanCount",
+          "label": "Numero di pellicani",
+          "options": [
+            "Da preset",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5"
+          ],
+          "default": 0
+        },
+        {
+          "key": "pelicanSpeed",
+          "label": "Velocità dei pellicani",
+          "options": [
+            "Da preset",
+            "Fermi",
+            "Lenta",
+            "Moderata",
+            "Normale",
+            "Rapida",
+            "Molto rapida"
+          ],
+          "default": 0
+        },
+        {
+          "key": "birdInteractions",
+          "label": "Reazione degli uccelli al clic",
+          "options": [
+            "No",
+            "Sì"
+          ],
+          "default": 1,
+          "hint": "Gabbiani e pellicani battono le ali e cambiano brevemente direzione quando ci fai clic. Richiede gli effetti del puntatore attivi."
+        },
+        {
+          "key": "leccamuffo",
+          "label": "Mostra Leccamuffo",
+          "options": [
+            "No",
+            "Sì"
+          ],
+          "default": 1,
+          "hint": "I conigli si incontrano, fanno crescere la colonia e corrono sui tratti di sabbia libera."
+        },
+        {
+          "key": "leccamuffoPopulationLimit",
+          "label": "Massimo di conigli nella colonia",
+          "min": 2,
+          "max": 15,
+          "step": 1,
+          "default": 15,
+          "hint": "La colonia nasce da due conigli e, dopo aver raggiunto il limite, torna gradualmente a due."
+        },
+        {
+          "key": "leccamuffoSpeed",
+          "label": "Velocità di Leccamuffo",
+          "min": 20,
+          "max": 100,
+          "step": 1,
+          "default": 54,
+          "format": "percentValue"
+        }
+      ]
+    },
+    {
+      "name": "Orologio e timer",
+      "params": [
+        {
+          "key": "clockVisible",
+          "label": "Orologio e data",
+          "options": [
+            "Mostra",
+            "Nascondi"
+          ],
+          "default": 0
+        },
+        {
+          "key": "clockFormat",
+          "label": "Formato ora",
+          "options": [
+            "24 ore",
+            "12 ore"
+          ],
+          "default": 0
+        },
+        {
+          "key": "clockSeconds",
+          "label": "Secondi",
+          "options": [
+            "Nascondi",
+            "Mostra"
+          ],
+          "default": 0
+        },
+        {
+          "key": "clockSize",
+          "label": "Dimensione dell’orologio",
+          "min": 65,
+          "max": 145,
+          "step": 5,
+          "default": 100,
+          "format": "percentValue"
+        },
+        {
+          "key": "clockAnchor",
+          "label": "Posizione dell’orologio",
+          "options": [
+            "In alto a sinistra",
+            "In alto a destra",
+            "In basso a sinistra",
+            "In basso a destra"
+          ],
+          "default": 0
+        },
+        {
+          "key": "timerVisible",
+          "label": "Timer",
+          "options": [
+            "Mostra",
+            "Nascondi"
+          ],
+          "default": 0
+        },
+        {
+          "key": "timerAnchor",
+          "label": "Posizione del timer",
+          "options": [
+            "In alto a sinistra",
+            "In alto a destra",
+            "In basso a sinistra",
+            "In basso a destra"
+          ],
+          "default": 2
+        },
+        {
+          "key": "widgetMargin",
+          "label": "Margine dei widget",
+          "min": 8,
+          "max": 96,
+          "step": 4,
+          "default": 24,
+          "unit": "px"
+        },
+        {
+          "key": "widgetDock",
+          "label": "Spazio da lasciare al Dock",
+          "options": [
+            "Automatico",
+            "In basso",
+            "A sinistra",
+            "A destra",
+            "Nessuno"
+          ],
+          "default": 0
+        },
+        {
+          "key": "widgetDockSize",
+          "label": "Spessore della fascia del Dock",
+          "min": 32,
+          "max": 160,
+          "step": 4,
+          "default": 72,
+          "unit": "px"
+        },
+        {
+          "key": "workMinutes",
+          "label": "Sessione di concentrazione",
+          "min": 1,
+          "max": 120,
+          "step": 1,
+          "default": 25,
+          "unit": "min"
+        },
+        {
+          "key": "shortBreakMinutes",
+          "label": "Pausa breve",
+          "min": 1,
+          "max": 60,
+          "step": 1,
+          "default": 5,
+          "unit": "min"
+        },
+        {
+          "key": "longBreakMinutes",
+          "label": "Pausa lunga",
+          "min": 1,
+          "max": 120,
+          "step": 1,
+          "default": 15,
+          "unit": "min"
+        }
+      ]
+    }
+  ]
+}
