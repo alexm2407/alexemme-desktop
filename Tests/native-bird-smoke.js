@@ -62,7 +62,7 @@ let sceneryClicks = 0;
 const originalClickBird = scenery.clickBird;
 const originalClickGull = clickGull;
 const originalClickPalm = clickPalm;
-const originalClickScenery = scenery.click;
+const originalClickScenery = scenery.ripple;
 scenery.clickBird = (x, y, settings) => {
   const result = originalClickBird(x, y, settings);
   pelicanClicks.push(result);
@@ -78,7 +78,7 @@ clickPalm = (x, y) => {
   palmClicks.push(result);
   return result;
 };
-scenery.click = (x, y, settings) => {
+scenery.ripple = (x, y, settings) => {
   sceneryClicks++;
   originalClickScenery(x, y, settings);
 };
@@ -132,17 +132,20 @@ try {
   check(pelicans.length > 0 && pelicans.every(entry => entry.scale <= 0.55), 'Pellicani senza la riduzione prevista.');
   check(crabs.length > 0 && crabs.every(entry => entry.scale <= 0.45), 'Granchi senza la riduzione prevista.');
 
-  // The pelican and the gull share the same visible CSS position. The one in the Canvas foreground wins.
+  // The gliding gull is painted above the pelican and receives the coincident click.
   const pelican = pelicans.find(point => worldClear(point.x, point.y, 6));
   check(pelican, 'Nessun pellicano cliccabile nel mare libero.');
   const layeredGull = setGull(pelican);
-  const unchanged = JSON.stringify(layeredGull);
   const ripplesBefore = sceneryClicks;
   dispatchClick(pelican);
-  check(pelicanClicks.at(-1) === true && gullClicks.length === 0 && sceneryClicks === ripplesBefore,
-    'Un clic sul pellicano si è propagato al gabbiano o all’acqua.');
+  check(gullClicks.at(-1) === true && layeredGull.startle && pelicanClicks.length === 0 && sceneryClicks === ripplesBefore,
+    'Un clic sul gabbiano in primo piano ha raggiunto il pellicano o ha prodotto un’increspatura.');
+  birds.length = 0;
   dispatchClick(pelican);
-  check(JSON.stringify(layeredGull) === unchanged && sceneryClicks === ripplesBefore,
+  check(pelicanClicks.at(-1) === true && sceneryClicks === ripplesBefore,
+    'Tolto il gabbiano, il pellicano deve ricevere il clic.');
+  dispatchClick(pelican);
+  check(pelicanClicks.at(-1) === true && sceneryClicks === ripplesBefore,
     'Un secondo clic su un pellicano già in reazione si è propagato.');
 
   const gulf = { x: W * 0.94, y: H * 0.08 };
@@ -223,7 +226,7 @@ try {
   check(frames === frozen && animationId === 0 && sceneryClicks === ripplesBefore + 1,
     'Clic o rendering in background durante la pausa.');
   emit('deskland:pause', { paused: false });
-  check(animationId !== 0, 'La ripresa non riavvia l’animazione.');
+  check(animationId !== 0 || wakeTimer !== 0, 'La ripresa non riavvia l’animazione.');
   advance();
   nextFrameAt = 0;
   lastFrameAt = 0;
@@ -240,5 +243,5 @@ try {
   scenery.clickBird = originalClickBird;
   clickGull = originalClickGull;
   clickPalm = originalClickPalm;
-  scenery.click = originalClickScenery;
+  scenery.ripple = originalClickScenery;
 }

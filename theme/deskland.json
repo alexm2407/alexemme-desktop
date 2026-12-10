@@ -518,6 +518,16 @@
           "hint": "Gabbiani e pellicani battono le ali e cambiano brevemente direzione quando ci fai clic. Richiede gli effetti del puntatore attivi."
         },
         {
+          "key": "alligators",
+          "label": "Mostra alligatori",
+          "options": [
+            "No",
+            "Sì"
+          ],
+          "default": 1,
+          "hint": "Piccoli alligatori escono dall’acqua, inseguono per un tratto i passeggiatori e si immergono di nuovo."
+        },
+        {
           "key": "leccamuffo",
           "label": "Mostra Leccamuffo",
           "options": [

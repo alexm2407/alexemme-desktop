@@ -11,7 +11,10 @@ const BEACH_PALM_STYLES = [
 ];
 const palmTileWidth = 240, palmTileHeight = 272;
 const palmAnchorX = 120, palmAnchorY = 170;
+const palmMeshColumns = 16, palmMeshRows = 16, palmRootRow = 10;
 const palmRustleDuration = 1.15;
+const palmBendRadius = 45;
+const palmBendAngle = .002;
 const palmStill = [0, 0];
 const beachPalmImages = BEACH_PALM_STYLES.map(style => {
   const image = new Image();
@@ -25,10 +28,35 @@ uniform vec2 uRes;
 uniform vec4 uPalm;
 uniform float uPalmMirror;
 uniform float uTime;
+uniform vec4 uPalmRustle;
 out vec2 palmUV;
 void main() {
-  vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-  vec2 local = corner * vec2(${palmTileWidth}.0, ${palmTileHeight}.0) - vec2(${palmAnchorX}.0, ${palmAnchorY}.0);
+  const vec2 tile = vec2(${palmTileWidth}.0, ${palmTileHeight}.0);
+  const vec2 root = vec2(${palmAnchorX}.0, ${palmAnchorY}.0);
+  vec2 corner;
+  bool bending = any(notEqual(uPalmRustle.xy, vec2(0.0)));
+  if (bending) {
+    // The grid has a row exactly at the root, keeping the trunk base and shadow fixed.
+    const ivec2 triangle[6] = ivec2[6](
+      ivec2(0, 0), ivec2(1, 0), ivec2(0, 1),
+      ivec2(0, 1), ivec2(1, 0), ivec2(1, 1));
+    int cell = gl_VertexID / 6;
+    ivec2 node = ivec2(cell % ${palmMeshColumns}, cell / ${palmMeshColumns}) + triangle[gl_VertexID % 6];
+    float row = float(node.y);
+    float y = row <= ${palmRootRow}.0 ? row * root.y / ${palmRootRow}.0
+      : root.y + (row - ${palmRootRow}.0) * (tile.y - root.y) / ${palmMeshRows - palmRootRow}.0;
+    corner = vec2(float(node.x) / ${palmMeshColumns}.0, y / tile.y);
+  } else {
+    corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+  }
+  vec2 local = corner * tile - root;
+  if (bending && local.y < 0.0) {
+    float weight = smoothstep(5.0, ${palmBendRadius}.0, length(local)) * smoothstep(0.0, 14.0, -local.y);
+    float angle = uPalmRustle.x * ${palmBendAngle};
+    vec2 aboutCrown = local - uPalmRustle.zw;
+    vec2 twist = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * aboutCrown - aboutCrown;
+    local += (uPalmRustle.xy + twist) * weight;
+  }
   local.x *= uPalmMirror;
   float a = sin(uTime * .65 + uPalm.w * 2.0) * .008;
   local = mat2(cos(a), sin(a), -sin(a), cos(a)) * local;
@@ -40,31 +68,13 @@ const BEACH_PALM_FS = `
 uniform sampler2D uPalmAtlas;
 uniform float uPalmOpacity;
 uniform vec4 uPalm;
-uniform vec4 uPalmRustle;
 in vec2 palmUV;
 void main() {
   const vec2 tile = vec2(${palmTileWidth}.0, ${palmTileHeight}.0);
-  vec2 sampleUV = palmUV;
-  if (uPalmRustle.x != 0.0 || uPalmRustle.y != 0.0) {
-    vec2 offset = palmUV * tile - uPalmRustle.zw;
-    float frond = smoothstep(8.0, 34.0, abs(offset.x));
-    float crown = 1.0 - smoothstep(-12.0, 27.0, offset.y);
-    vec2 sway = vec2(uPalmRustle.x, uPalmRustle.y * clamp(offset.x / 30.0, -1.0, 1.0));
-    sampleUV -= sway * (frond * crown) / tile;
-  }
-  if (any(lessThan(sampleUV, vec2(0.0))) || any(greaterThan(sampleUV, vec2(1.0)))) discard;
-  // Ogni cella ha un margine trasparente per la deformazione e il filtraggio mipmap.
   vec2 inset = 0.25 / tile;
-  sampleUV = clamp(sampleUV, inset, vec2(1.0) - inset);
+  vec2 sampleUV = clamp(palmUV, inset, vec2(1.0) - inset);
   vec4 tree = texture(uPalmAtlas, vec2((sampleUV.x + uPalm.w) / ${BEACH_PALM_STYLES.length}.0, sampleUV.y));
   if (tree.a < .002) discard;
-  vec2 p = vec2(gl_FragCoord.x, uRes.y * uScale - gl_FragCoord.y) / uScale;
-  // 飞鸟始终从树冠上方经过。
-  for (int i = 0; i < 8; i++) {
-    if (float(i) >= uBirdN) break;
-    vec4 b = uBird[i];vec2 q = rot(-b.z) * (p - b.xy);
-    if (dot(q, q) < 400.0) {vec3 bird = gullSD(q, b.w);if (min(bird.x, bird.y) < .6) discard;}
-  }
   float alpha = tree.a * uPalmOpacity;
   o = vec4(tree.rgb * uDecorLight * uBrightness * alpha, alpha);
 }`;
@@ -126,18 +136,42 @@ function makeMaldivesPalmAtlas() {
 
 function palmWind(palm, now) {
   const wave = palm.waveWind || 0;
-  let windX = wave * (18 + Math.sin(now / 70) * 9) * palm.mirror;
-  let windY = wave * 7;
+  let windX = wave * (16 + Math.sin(now / 160) * 3) * palm.mirror;
+  let windY = wave * 3;
   if (palm.rustle) {
     const age = Math.max(0, (now - palm.rustle.start) / 1000);
     if (age >= palmRustleDuration) palm.rustle = null;
     else {
-      const strength = Math.min(1, age * 10) * (1 - age / palmRustleDuration) ** 2;
-      windX += palm.rustle.direction * Math.sin(age * 19) * 18 * strength;
-      windY += Math.sin(age * 17 + 0.6) * 5 * strength;
+      const strength = (1 - age / palmRustleDuration) ** 2;
+      const swing = Math.sin(age * 11) * strength;
+      windX += palm.rustle.direction * swing * 13;
+      windY -= Math.abs(swing) * 2.2;
     }
   }
-  return windX || windY ? [windX, windY] : palmStill;
+  return windX || windY ? [Math.max(-24, Math.min(24, windX)), windY] : palmStill;
+}
+
+function palmBend(localX, localY, [windX, windY], [crownX, crownY]) {
+  const smooth = value => {
+    const t = Math.max(0, Math.min(1, value));
+    return t * t * (3 - 2 * t);
+  };
+  const strength = smooth((Math.hypot(localX, localY) - 5) / (palmBendRadius - 5)) * smooth(-localY / 14);
+  const angle = windX * palmBendAngle;
+  const c = Math.cos(angle) - 1, s = Math.sin(angle);
+  const x = localX - crownX, y = localY - crownY;
+  return [(windX + c * x - s * y) * strength, (windY + s * x + c * y) * strength];
+}
+
+function unbendPalm(x, y, wind, crown) {
+  if (wind === palmStill || y >= 0) return [x, y];
+  let originalX = x, originalY = y;
+  for (let iteration = 0; iteration < 7; iteration++) {
+    const [dx, dy] = palmBend(originalX, originalY, wind, crown);
+    originalX = x - dx;
+    originalY = y - dy;
+  }
+  return [originalX, originalY];
 }
 
 const palmLandDepth = (x, y) => -curS(x, y);
@@ -164,26 +198,36 @@ function palmHit(mask, x, y, tolerance) {
   return false;
 }
 
-function clickPalm(x, y) {
+function findPalmAt(x, y) {
   const scene = beachPalmsScene;
-  if (!scene?.hitMasks || !P.palms || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (!scene?.hitMasks || !P.palms || !Number.isFinite(x) || !Number.isFinite(y)) return null;
   for (let i = scene.palms.length - 1; i >= 0; i--) {
     const palm = scene.palms[i];
     if (palm.retiring || palm.opacity < .1) continue;
     const dx = (x - palm.x) / palm.scale, dy = (y - palm.y) / palm.scale;
+    if (Math.abs(dx) > palmTileWidth / 2 + 32 || dy < -palmAnchorY - 12 || dy > 12) continue;
     const angle = Math.sin(scene.previous / 1000 * .65 + palm.variant * 2) * .008;
     const c = Math.cos(angle), s = Math.sin(angle);
-    const localX = (dx * c + dy * s) * palm.mirror;
-    const localY = dy * c - dx * s;
-    const [windX, windY] = palmWind(palm, scene.previous);
-    const tolerance = 4 + Math.hypot(windX, windY);
-    if (!palmHit(scene.hitMasks[palm.variant], localX + palmAnchorX, localY + palmAnchorY, tolerance)) continue;
-    if (!palm.rustle) {
-      palm.rustle = {start: scene.previous, direction: localX > BEACH_PALM_STYLES[palm.variant].crown[0] ? -1 : 1};
-    }
-    return true;
+    const crown = BEACH_PALM_STYLES[palm.variant].crown;
+    const [localX, localY] = unbendPalm((dx * c + dy * s) * palm.mirror, dy * c - dx * s,
+      palm.lastWind || palmStill, crown);
+    if (palmHit(scene.hitMasks[palm.variant], localX + palmAnchorX, localY + palmAnchorY, 4)) return {palm, localX};
   }
-  return false;
+  return null;
+}
+
+function rustlePalm(hit) {
+  if (!hit) return false;
+  const {palm, localX} = hit;
+  if (!palm.rustle) {
+    const crownX = BEACH_PALM_STYLES[palm.variant].crown[0];
+    palm.rustle = {start: beachPalmsScene.previous, direction: localX > crownX ? -1 : 1};
+  }
+  return true;
+}
+
+function clickPalm(x, y) {
+  return rustlePalm(findPalmAt(x, y));
 }
 
 function beachPalmClear(x, y, radius) {
@@ -251,6 +295,7 @@ function drawMaldivesPalms(now, pass, configurePass, surge = null, context) {
       const fading = scene.palms.filter(palm => palm.retiring).sort((a, b) => b.opacity - a.opacity);
       scene.palms = [...active, ...fading.slice(0, Math.max(0, 20 - active.length))];
     }
+    scene.palms.sort((a, b) => a.y - b.y);
     scene.field = FB;scene.seed = seed;scene.width = W;scene.height = H;
     scene.count = count; scene.density = P.decorationDensity; scene.layout = layoutRevision;
   }
@@ -270,9 +315,11 @@ function drawMaldivesPalms(now, pass, configurePass, surge = null, context) {
     if (palm.opacity < .003) continue;
     gl.uniform4f(pass.U.uPalm, palm.x, palm.y, palm.scale, palm.variant);gl.uniform1f(pass.U.uPalmOpacity, palm.opacity);
     gl.uniform1f(pass.U.uPalmMirror, palm.mirror);
-    const [windX, windY] = palmWind(palm, now);
-    gl.uniform4f(pass.U.uPalmRustle, windX, windY, palmAnchorX + style.crown[0], palmAnchorY + style.crown[1]);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    const wind = palmWind(palm, now);
+    palm.lastWind = wind;
+    gl.uniform4f(pass.U.uPalmRustle, wind[0], wind[1], style.crown[0], style.crown[1]);
+    if (wind === palmStill) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    else gl.drawArrays(gl.TRIANGLES, 0, palmMeshColumns * palmMeshRows * 6);
   }
   scene.palms = scene.palms.filter(p => !p.retiring || p.opacity > .003);
   gl.disable(gl.BLEND);

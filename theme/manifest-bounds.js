@@ -45,6 +45,7 @@ const manifestBounds = {
   "pelicanCount": [0, 0, 6, 1],
   "pelicanSpeed": [0, 0, 6, 1],
   "birdInteractions": [1, 0, 1, 1],
+  "alligators": [1, 0, 1, 1],
   "leccamuffo": [1, 0, 1, 1],
   "leccamuffoPopulationLimit": [15, 2, 15],
   "leccamuffoSpeed": [54, 20, 100],

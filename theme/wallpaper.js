@@ -56,7 +56,7 @@ let lastKayakCheck = -2;
 let settingsReady = false;
 const fieldTextures = [null, null];
 const kayakData = new Float32Array(16);
-const birdData = new Float32Array(32);
+const kayakOpacity = new Float32Array(4);
 const waterPalettes = [[0, 0, 0], [0.045, 0.066, -0.145], [0.076, -0.119, 0.115]];
 const sandPalettes = [[0, 0, 0], [0.022, -0.083, -0.219], [0.022, -0.112, -0.058], [-0.025, -0.012, 0.085]];
 const smooth = value => value * value * (3 - 2 * value);
@@ -389,26 +389,21 @@ function configurePass(now, pass) {
   gl.uniform1f(U.uBrightness, P.brightness / 100);
   gl.uniform1f(U.uKayN ?? null, kayaks.length);
   gl.uniform4fv(U.uKay ?? null, kayakData);
-  gl.uniform1f(U.uBirdN, birds.length);
-  gl.uniform4fv(U.uBird, birdData);
+  gl.uniform4fv(U.uKayOpacity ?? null, kayakOpacity);
 }
 
 function render(surge) {
   for (let index = 0; index < kayaks.length; index++) {
     const boat = kayaks[index], offset = index * 4;
     kayakData[offset] = boat.x; kayakData[offset + 1] = boat.y; kayakData[offset + 2] = boat.h; kayakData[offset + 3] = boat.ph;
-  }
-  for (let index = 0; index < birds.length; index++) {
-    const bird = birds[index], offset = index * 4;
-    birdData[offset] = bird.x; birdData[offset + 1] = bird.y;
-    birdData[offset + 2] = bird.h; birdData[offset + 3] = 0.68 + 0.32 * Math.cos(bird.ph);
+    kayakOpacity[index] = boat.opacity ?? 1;
   }
   gl.bindVertexArray(vao);
   const now = time * 1000;
   configurePass(now, basePass);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   drawMaldivesPalms(now, palmPass, configurePass, surge);
-  scenery.draw(time, P, lighting, tsunamiProgress, surge);
+  scenery.draw(time, P, lighting, tsunamiProgress, surge, birds);
 }
 
 function schedule() {
@@ -457,7 +452,7 @@ function frame(timestamp) {
       lastKayakCheck = time;
     }
     const surge = window.BeachSurge.at(tsunamiProgress, P.sigma, P.tsunamiIntensity, W, H);
-    stepKayaks(elapsed * P.originalMotion, surge);
+    stepKayaks(elapsed * P.originalMotion, surge, elapsed);
     stepBirds(elapsed * P.originalMotion, surge);
     render(surge);
     frames++;
@@ -519,7 +514,7 @@ function setSettings(update = {}, reset = false) {
   if (P.sigma !== old.sigma || P.warp !== old.warp || P.adaptive !== old.adaptive) needsCoast = true;
   if (P.quality !== old.quality) needsResize = true;
   if (importedWallpaper) importedImage.style.filter = `brightness(${P.brightness}%)`;
-  if (changed.some(key => /^(preset|palms|kayaks|birds|sailboat|lighthouse|walker|crab|pelican|leccamuffo|wave|decorationDensity|clock|timerVisible|timerAnchor|widget|quality)/.test(key))) {
+  if (changed.some(key => /^(preset|palms|kayaks|birds|sailboat|lighthouse|walker|crab|pelican|alligators|leccamuffo|wave|decorationDensity|clock|timerVisible|timerAnchor|widget|quality)/.test(key))) {
     needsLayout = true;
   }
   if (!P.interactiveEffects) scenery.leave();
@@ -546,9 +541,9 @@ function click(x, y) {
     if (importedWallpaper.clickEffect === 'ripple' && !lowPower) rippleOnImportedImage(x, y);
     return;
   }
-  if (P.birdInteractions && (scenery.clickBird(x, y, P) || clickGull(x, y))) return;
-  if (clickPalm(x, y) || clickKayak(x, y)) return;
-  scenery.click(x, y, P);
+  if (P.birdInteractions && (clickGull(x, y) || scenery.clickBird(x, y, P))) return;
+  if (scenery.clickObject(x, y, P) || clickPalm(x, y) || clickKayak(x, y)) return;
+  scenery.ripple(x, y, P);
 }
 
 function setFps(value) {

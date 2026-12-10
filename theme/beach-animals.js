@@ -2,11 +2,15 @@
 'use strict';
 
 const kayaks = [];
+const kayakDepth = (x, y) => -curS(x, y);
+const kayakClear = (x, y) => inScreen(x, y, 25) && worldClear(x, y, 25);
+const kayakStrokeDuration = 1.16;
 function spawnKayak() {
   for (let t = 0; t < 400; t++) {
     const x = 60 + Math.random() * (W - 120), y = 60 + Math.random() * (H - 120);
     if (curS(x, y) > 130 && worldClear(x, y, 35) && kayaks.every(k => Math.hypot(k.x - x, k.y - y) > 160))
-      return { x, y, h: Math.random() * Math.PI * 2, v: 7 + Math.random() * 4, ph: Math.random() * 6, wander: Math.random() * 100, fade: 0 };
+      return { x, y, h: Math.random() * Math.PI * 2, v: 7 + Math.random() * 4, ph: Math.random() * 6,
+        wander: Math.random() * 100, fade: 0, opacity: 0 };
   }
   return null;
 }
@@ -19,22 +23,58 @@ function clickKayak(x, y) {
   if (!P.kayaks) return false;
   for (let i = kayaks.length - 1; i >= 0; i--) {
     const boat = kayaks[i], dx = x - boat.x, dy = y - boat.y;
-    if (dx * dx + dy * dy > 26 * 26) continue;
+    if ((boat.opacity ?? 1) < 0.4 || dx * dx + dy * dy > 26 * 26) continue;
     const cosine = Math.cos(boat.h), sine = Math.sin(boat.h);
     const forward = dx * cosine + dy * sine;
     const across = dy * cosine - dx * sine;
     if ((forward / 24) ** 2 + (across / 7) ** 2 > 1 && (Math.abs(forward) > 7 || Math.abs(across) > 19)) continue;
-    boat.paddleBoost ||= 1.1;
+    boat.strokeAge ??= 0;
     return true;
   }
   return false;
 }
 
-function stepKayaks(dt, surge = null) {
-  const clearance = 64; // 船身长 44px，连同划桨留出安全间距。
+function paddleStrength(boat, dt) {
+  if (boat.strokeAge == null) return 0;
+  boat.strokeAge += dt;
+  if (boat.strokeAge < kayakStrokeDuration) return Math.sin(Math.PI * boat.strokeAge / kayakStrokeDuration);
+  boat.strokeAge = null;
+  return 0;
+}
+
+function stepKayaks(dt, surge = null, waveStep = dt) {
+  const clearance = 64; // Include the paddle on either side of the hull.
   const plans = [];
   for (let i = 0; i < kayaks.length; i++) {
     const k = kayaks[i];
+    if (k.fade != null) {
+      k.fade = Math.min(1, k.fade + waveStep * 1.2);
+      k.opacity = k.fade;
+      if (k.fade === 1) k.fade = null;
+    }
+    if (!surge) k.waveProbe = null;
+    else if (!k.waveDrift && k.waveProbe !== Math.floor(surge.progress * 18)
+      && window.BeachSurge.intercepts(surge, kayakDepth(k.x, k.y))) {
+      k.waveProbe = Math.floor(surge.progress * 18);
+      const drift = window.BeachSurge.capture(surge, k.x, k.y, kayakDepth, kayakClear);
+      if (drift) {
+        drift.heading = k.h;
+        k.waveDrift = drift;
+        k.fade = null;
+      }
+    }
+    const paddle = paddleStrength(k, waveStep);
+    if (k.waveDrift) {
+      const drift = k.waveDrift;
+      window.BeachSurge.carry(drift, surge, waveStep, kayakDepth, kayakClear);
+      k.x = drift.x;
+      k.y = drift.y;
+      k.h = drift.heading + drift.lean * 0.55 + paddle * 0.05;
+      k.opacity = drift.opacity;
+      if (drift.resting == null) k.ph += waveStep * 1.8;
+      plans[i] = null;
+      continue;
+    }
     let heading = k.h;
     const ax = k.x + Math.cos(k.h) * 70, ay = k.y + Math.sin(k.h) * 70;
     const margin = ax < 40 || ay < 40 || ax > W - 40 || ay > H - 40 || !worldClear(ax, ay, 40);
@@ -53,7 +93,9 @@ function stepKayaks(dt, surge = null) {
     let steerX = Math.cos(heading), steerY = Math.sin(heading), speed = 1, avoiding = false;
     for (let j = 0; j < kayaks.length; j++) {
       if (i === j) continue;
-      const other = kayaks[j], dx = other.x - k.x, dy = other.y - k.y;
+      const other = kayaks[j];
+      if (other.waveDrift) continue;
+      const dx = other.x - k.x, dy = other.y - k.y;
       const distance = Math.hypot(dx, dy);
       if (distance > 210) continue;
       const rvx = Math.cos(other.h) * other.v - fx * k.v;
@@ -77,26 +119,16 @@ function stepKayaks(dt, surge = null) {
       const d = Math.atan2(Math.sin(Math.atan2(steerY, steerX) - k.h), Math.cos(Math.atan2(steerY, steerX) - k.h));
       heading = k.h + Math.sign(d) * Math.min(Math.abs(d), dt);
     }
-    const paddle = Math.min(1, k.paddleBoost || 0);
-    if (paddle) k.paddleBoost = Math.max(0, k.paddleBoost - dt);
-    const push = surge ? window.BeachSurge.undertow(surge, curS(k.x, k.y)) : 0;
-    let pushX = 0, pushY = 0;
-    if (push > 0) {
-      const [seaX, seaY] = seaward(k.x, k.y);
-      pushX = -seaX * push * 21;
-      pushY = -seaY * push * 21;
-      const nextX = k.x + pushX * dt, nextY = k.y + pushY * dt;
-      if (curS(nextX, nextY) < 70 || !worldClear(nextX, nextY, clearance / 2)) pushX = pushY = 0;
-      heading += (Math.cos(heading) * seaY - Math.sin(heading) * seaX) * push * dt * 1.7;
-    }
-    k.ph = (k.ph + dt * (2.4 + paddle * 6 + push * 2)) % (Math.PI * 2);
-    const v = k.v * (0.75 + 0.25 * Math.abs(Math.sin(k.ph))) * speed * (1 + paddle * 0.65);
-    plans.push({ h: heading, dx: (Math.cos(heading) * v + pushX) * dt, dy: (Math.sin(heading) * v + pushY) * dt });
+    k.ph = (k.ph + dt * (2.4 + paddle * 2.8)) % (Math.PI * 2);
+    const v = k.v * (0.75 + 0.25 * Math.abs(Math.sin(k.ph))) * speed * (1 + paddle * 0.24);
+    plans[i] = { h: heading, dx: Math.cos(heading) * v * dt, dy: Math.sin(heading) * v * dt };
   }
   // 根据同一帧的路线检查最近间距。极端相遇时减速，继续转向，不推开或瞬移船只。
   for (let pass = 0; pass < kayaks.length; pass++) {
     for (let i = 0; i < kayaks.length; i++) for (let j = i + 1; j < kayaks.length; j++) {
-      const a = plans[i], b = plans[j], dx = kayaks[j].x - kayaks[i].x, dy = kayaks[j].y - kayaks[i].y;
+      const a = plans[i], b = plans[j];
+      if (!a || !b) continue;
+      const dx = kayaks[j].x - kayaks[i].x, dy = kayaks[j].y - kayaks[i].y;
       const vx = b.dx - a.dx, vy = b.dy - a.dy, vv = vx * vx + vy * vy;
       const dot = dx * vx + dy * vy;
       if (dot >= 0 || vv < 1e-12) continue;
@@ -109,8 +141,16 @@ function stepKayaks(dt, surge = null) {
   }
   for (let i = kayaks.length - 1; i >= 0; i--) {
     const k = kayaks[i], plan = plans[i];
-    k.h = plan.h; k.x += plan.dx; k.y += plan.dy;
-    if (curS(k.x, k.y) < 40 || !worldClear(k.x, k.y, 25)) { const n = spawnKayak(); if (n) kayaks[i] = n; else kayaks.splice(i, 1); }   // 被陆地"吞掉"就换个地方出现
+    if (plan) {
+      k.h = plan.h;
+      k.x += plan.dx;
+      k.y += plan.dy;
+    }
+    if (k.waveDrift?.done || (plan && (curS(k.x, k.y) < 40 || !worldClear(k.x, k.y, 25)))) {
+      const replacement = spawnKayak();
+      if (replacement) kayaks[i] = replacement;
+      else kayaks.splice(i, 1);
+    }
   }
 }
 
@@ -136,7 +176,7 @@ function syncBirds(fromEdge = true) {
   while (birds.length < want) birds.push(spawnBird(fromEdge));
 }
 
-// Use the same body, tail, and wing profiles as the shader, with extra room for a click.
+// Match the visible body, tail and wings with a small tolerance for a click.
 function gullHit(bird, x, y) {
   const c = Math.cos(bird.h), s = Math.sin(bird.h);
   const forward = c * x + s * y, side = Math.abs(-s * x + c * y);
@@ -200,12 +240,12 @@ function stepBirds(dt, surge = null) {
     if (b.startle) {
       b.startle.remaining = Math.max(0, b.startle.remaining - dt);
       startle = Math.sin(Math.PI * b.startle.remaining / gullStartleDuration);
-      b.h += b.startle.turn * startle * 0.88 * dt;
+      b.h += b.startle.turn * startle * 0.65 * dt;
       if (b.startle.remaining === 0) b.startle = null;
     }
     if ((b.flapT -= dt) <= 0) { b.flap = !b.flap; b.flapT = b.flap ? 0.8 + Math.random() * 1.2 : 2.5 + Math.random() * 4; }
-    if (b.flap || startle > 0 || Math.cos(b.ph) < 0.97) b.ph = (b.ph + dt * (9 + startle * 10)) % (Math.PI * 2);
-    const v = b.v * ((b.flap ? 1.15 : 1) + startle * 0.26);
+    if (b.flap || startle > 0 || Math.cos(b.ph) < 0.97) b.ph = (b.ph + dt * (9 + startle * 6)) % (Math.PI * 2);
+    const v = b.v * ((b.flap ? 1.15 : 1) + startle * 0.15);
     b.x += Math.cos(b.h) * v * dt; b.y += Math.sin(b.h) * v * dt;
   });
 }

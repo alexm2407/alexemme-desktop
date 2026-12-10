@@ -19,8 +19,7 @@ uniform vec3 uWaterShift, uSandShift;
 uniform float uBrightness;
 uniform float uKayN;
 uniform vec4 uKay[4];          // x, y, 朝向, 划桨相位
-uniform float uBirdN;
-uniform vec4 uBird[8];         // x, y, 朝向, 翅膀展开程度
+uniform vec4 uKayOpacity;     // One alpha per vessel, for the hull, rider, paddle and shadow.
 out vec4 o;
 
 // Colori sRGB del prototipo GPL di Spiaggia, dai bassi fondali al mare aperto.
@@ -88,18 +87,6 @@ vec2 paddleSD(vec2 q, float ph) {
   float blade = min(length(l1 / vec2(3.6, 1.6)) - 1.0, length(l2 / vec2(3.6, 1.6)) - 1.0) * 1.6;
   return vec2(shaft, blade);
 }
-// 海鸥（俯视，x 朝前）：返回 (身子, 翅膀, 翅膀上的位置 0 根 → 1 尖)；span = 翅膀展开程度，扇动时变短
-vec3 gullSD(vec2 q, float span) {
-  float body = (length((q - vec2(0.8, 0.0)) / vec2(6.2, 1.9)) - 1.0) * 1.9;
-  float tail = max(abs(q.y) - 1.4 - (-q.x - 4.0) * 0.25, max(-q.x - 8.5, q.x + 4.0));
-  float y = abs(q.y), reach = 15.0 * span;
-  float u = clamp((y - 1.0) / reach, 0.0, 1.0);
-  float lead = 1.0 + 1.3 * sin(u * 3.14159) - 4.0 * u * u;     // 前缘：中段微微前凸，翅尖向后掠
-  float chord = mix(4.4, 1.3, u);
-  float wing = max(max(q.x - lead, lead - chord - q.x), y - reach - 1.0);
-  return vec3(min(body, tail), wing, u);
-}
-
 float stormDistance(vec2 p) { return mix(fieldS(uFA, p), fieldS(uFB, p), uMix); }
 
 vec3 tsunamiColor(vec3 col, vec2 p, float s, float s0, vec2 nrm, float grain) {
@@ -276,10 +263,12 @@ void main() {
     for (int i = 0; i < 4; i++) {
       if (float(i) >= uKayN) break;
       vec4 k = uKay[i];
-      vec2 q2 = rot(-k.z) * (p - k.xy - vec2(8.0, 13.0));
+      vec2 shadowOffset = p - k.xy - vec2(8.0, 13.0);
+      if (uKayOpacity[i] <= 0.0 || dot(shadowOffset, shadowOffset) > 900.0) continue;
+      vec2 q2 = rot(-k.z) * shadowOffset;
       float sd = hullSD(q2);
       vec2 pd = paddleSD(q2, k.w);
-      shadow = max(shadow, ss(1.6, -1.6, min(sd, min(pd.x, pd.y))));
+      shadow = max(shadow, uKayOpacity[i] * ss(1.6, -1.6, min(sd, min(pd.x, pd.y))));
     }
     col = mix(col, col * vec3(0.62, 0.78, 0.84), shadow * 0.7);
 
@@ -366,12 +355,11 @@ void main() {
     if (float(i) >= uKayN) break;
     vec4 k = uKay[i];
     vec2 q = rot(-k.z) * (p - k.xy);
-    if (dot(q, q) > 900.0) continue;
+    if (uKayOpacity[i] <= 0.0 || dot(q, q) > 900.0) continue;
     float sd = hullSD(q);
     vec2 pd = paddleSD(q, k.w);
     // 桨在船下面的部分先画
     vec3 kc = col;
-    float a = 0.0;
     float mh = ss(0.7, -0.7, sd);
     if (mh > 0.0) {
       float tt = clamp(q.x / 22.0, -1.0, 1.0);
@@ -383,7 +371,7 @@ void main() {
       hull = mix(hull, vec3(0.97, 0.96, 0.9), 1.0 - ss(1.0, 1.6, length(q - vec2(-12.0, 0.0))));
       // 座舱
       hull = mix(hull, vec3(0.30, 0.24, 0.20), 1.0 - ss(0.0, 0.6, length((q - vec2(-1.0, 0.0)) / vec2(6.0, 2.8)) - 1.0));
-      kc = mix(kc, hull * uDecorLight, mh); a = max(a, mh);
+      kc = mix(kc, hull * uDecorLight, mh);
     }
     // 人：橙色救生衣 + 深色头
     float body = ss(0.5, -0.5, length(q - vec2(-1.5, 0.0)) - 3.3);
@@ -394,25 +382,7 @@ void main() {
     float sh = ss(0.5, -0.5, pd.x), bl = ss(0.5, -0.5, pd.y);
     kc = mix(kc, vec3(0.28, 0.24, 0.26) * uDecorLight, sh);
     kc = mix(kc, vec3(0.90, 0.28, 0.22) * uDecorLight, bl);
-    col = kc;
-  }
-
-  // ---------- 海鸟：白身子、浅灰翅膀、黑翅尖的海鸥，飞得高，影子落得远 ----------
-  for (int i = 0; i < 8; i++) {
-    if (float(i) >= uBirdN) break;
-    vec4 b = uBird[i];
-    vec2 d0 = p - b.xy, d1 = d0 - vec2(34.0, 55.0);
-    if (dot(d1, d1) < 400.0) {
-      vec3 g = gullSD(rot(-b.z) * d1, b.w);
-      col = mix(col, col * vec3(0.70, 0.74, 0.84), ss(1.8, -1.8, min(g.x, g.y)) * 0.28);
-    }
-    if (dot(d0, d0) < 400.0) {
-      vec3 g = gullSD(rot(-b.z) * d0, b.w);
-      vec3 wingC = mix(vec3(0.80, 0.84, 0.88), vec3(0.20, 0.22, 0.26), ss(0.72, 0.8, g.z));
-      col = mix(col, wingC * uDecorLight, ss(0.6, -0.6, g.y));
-      col = mix(col, vec3(0.99, 0.99, 0.98) * uDecorLight, ss(0.6, -0.6, g.x));
-      col = mix(col, vec3(0.98, 0.78, 0.22) * uDecorLight, ss(0.5, -0.5, length(rot(-b.z) * d0 - vec2(7.2, 0.0)) - 0.9));   // 黄嘴
-    }
+    col = mix(col, kc, uKayOpacity[i]);
   }
 
   // 印刷感：整体再叠一层极轻的颗粒

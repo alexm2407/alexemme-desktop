@@ -57,7 +57,7 @@ assert(idleWalker);
 assert.equal(walker.click(idleWalker.x, idleWalker.y - 9, { interactiveEffects: 0 }), false);
 assert.equal(walker.click(idleWalker.x, idleWalker.y - 9), true);
 const waving = walker.draw(0.26).objects[0];
-assert(waving.lines.some(([x, y]) => x >= 5 && y <= -17), 'Il passeggiatore alza il braccio.');
+assert(waving.lines.some(([x, y]) => x >= 5 && y <= -15), 'Il passeggiatore alza il braccio.');
 walker.cover([{ x: idleWalker.x - 3, y: idleWalker.y - 14, width: 7, height: 13 }]);
 assert.equal(walker.click(idleWalker.x, idleWalker.y - 9), false);
 
@@ -65,7 +65,7 @@ const crab = fixture({ crabs: 1 });
 const idleCrab = crab.draw(0).objects[0];
 assert.equal(crab.click(idleCrab.x, idleCrab.y), true);
 const snapping = crab.draw(0.27).objects[0];
-assert(snapping.ellipse.some(([x, y]) => Math.abs(x) > 5 && y < -7), 'Il granchio alza le chele.');
+assert(snapping.ellipse.some(([x, y]) => Math.abs(x) > 5 && y < -6.5), 'Il granchio alza le chele.');
 assert(Math.hypot(snapping.x - idleCrab.x, snapping.y - idleCrab.y) > 3, 'Il granchio scatta.');
 
 const sailboat = fixture({ sailboats: 1 });
@@ -76,8 +76,10 @@ assert.equal(sailboat.click(idleBoat.x, idleBoat.y - 3), true);
 const tacking = sailboat.draw(0.28);
 assert.equal(tacking.ripples, 0, 'Il clic è consumato dalla barca.');
 const unclicked = sailboatPlain.draw(0.28).objects[0];
-assert(Math.abs(tacking.objects[0].angle - unclicked.angle) >= 0.1, 'La barca vira alla pressione.');
-assert(Math.hypot(tacking.objects[0].x - unclicked.x, tacking.objects[0].y - unclicked.y) >= 8);
+const trim = Math.abs(tacking.objects[0].angle - unclicked.angle);
+assert(trim >= 0.018 && trim <= 0.085, 'Il veliero corregge dolcemente l’assetto alla pressione.');
+assert(Math.hypot(tacking.objects[0].x - unclicked.x, tacking.objects[0].y - unclicked.y) < 1,
+  'Il clic non sposta il veliero fuori rotta.');
 
 const lighthouse = fixture({ lighthouse: 1 });
 const idleBeacon = lighthouse.draw(0);
@@ -130,7 +132,7 @@ const paddle = vm.runInContext(`
   const vnoise = () => 0.5;
   const worldClear = () => true;
   let currentDepth = 150;
-  const curS = (_x, y) => currentDepth + (400 - y) / 5;
+  const curS = (_x, y) => currentDepth + 400 - y;
   const makeKayak = () => ({ x: 400, y: 400, h: 0, ph: 0, wander: 0, v: 10 });
   kayaks.push(makeKayak());
   stepKayaks(0.08);

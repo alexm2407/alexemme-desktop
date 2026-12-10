@@ -36,6 +36,9 @@
     pelicanWhite: [250, 245, 227], pelicanCream: [227, 225, 214], pelicanShade: [192, 199, 193],
     pelicanCovert: [212, 219, 211], pelicanPrimary: [57, 67, 72], pelicanFeather: [99, 110, 110],
     pelicanPouch: [228, 166, 100], pelicanBill: [251, 205, 132],
+    gullBody: [252, 252, 249], gullWing: [204, 214, 224], gullTip: [51, 56, 66],
+    alligatorBack: [104, 124, 77], alligatorHide: [74, 100, 66],
+    alligatorBelly: [158, 158, 101], alligatorEdge: [40, 61, 43],
   };
   const initialLight = [1, 1, 1];
 
@@ -100,19 +103,25 @@
     const facing = item.facing;
     ctx.scale(facing, 1);
     shadow(ctx, palette, 17, 4, 3);
-    const motion = (item.clickPose || 0) * 0.18 + (item.waveLean || 0) * 0.47;
-    ctx.rotate(0.055 * Math.sin(time * 1.65 + item.phase) + motion);
-    const wake = 0.62 + 0.26 * Math.sin(time * 1.8 + item.phase) + motion * 0.28;
-    ctx.globalAlpha *= 0.47 * wake;
-    stroke(ctx, palette.linen, 1.1, [-27, 4, -18, 3, -13, 2]);
-    stroke(ctx, palette.linen, 0.9, [-20, 7, -13, 6, -9, 4]);
-    ctx.globalAlpha /= 0.47 * wake;
+    const trim = (item.clickPose || 0) * (item.clickSide || 1) * 0.064;
+    const wave = item.waveDrift;
+    const floating = wave?.resting == null;
+    item.drawnRoll = (floating ? 0.055 * Math.sin(time * 1.65 + item.phase) : 0.12) + trim + (wave?.lean || 0);
+    ctx.rotate(item.drawnRoll);
+    if (floating) {
+      const wake = 0.62 + 0.26 * Math.sin(time * 1.8 + item.phase);
+      ctx.globalAlpha *= 0.47 * wake;
+      stroke(ctx, palette.linen, 1.1, [-27, 4, -18, 3, -13, 2]);
+      stroke(ctx, palette.linen, 0.9, [-20, 7, -13, 6, -9, 4]);
+      ctx.globalAlpha /= 0.47 * wake;
+    }
     fill(ctx, palette.ink, [-15, 0, 17, -2, 12, 4, 6, 6, -11, 6]);
     fill(ctx, stripe, [-15, 0, 17, -2, 12, 2, -12, 3]);
     stroke(ctx, palette.wood, 1.15, [0, 0, 0, -27]);
-    fill(ctx, palette.cream, [-1, -26, -1, -5, -12, -4]);
-    fill(ctx, palette.linen, [-1, -18, -1, -5, -9, -4]);
-    fill(ctx, stripe, [1, -20, 13, -4, 1, -5]);
+    const flutter = trim * 22;
+    fill(ctx, palette.cream, [-1, -26, -1, -5, -12 + flutter, -4]);
+    fill(ctx, palette.linen, [-1, -18, -1, -5, -9 + flutter * 0.78, -4]);
+    fill(ctx, stripe, [1, -20, 13 + flutter, -4, 1, -5]);
     fill(ctx, palette.cream, [1, -12, 9.5, -8.7, 11, -6.5, 1, -8.2]);
     fill(ctx, stripe, [0.6, -27, 5.8, -27 - Math.sin(time * 4 + item.phase), 0.6, -24]);
     if (lighting.night > 0.22) ellipse(ctx, palette.yellow, 10, 0, 1.3, 1.3);
@@ -165,7 +174,9 @@
     const rhythm = (time * 0.10 + item.flightOffset) % 1;
     const effort = ramp(0.025, 0.085, rhythm) * (1 - ramp(0.27, 0.36, rhythm));
     const reaction = item.flightReaction;
-    const startledBeat = reaction ? Math.sin(reaction.age * 20) * (1 - ramp(0.38, 0.68, reaction.age)) : 0;
+    const startledBeat = reaction
+      ? Math.sin(reaction.age * 11) * ramp(0, 0.16, reaction.age) * (1 - ramp(0.36, 0.84, reaction.age))
+      : 0;
     const beat = clamp(Math.sin(rhythm * 48) * effort + startledBeat, -1, 1);
     const dodge = reaction ? reaction.side * reaction.strength : 0;
     const bank = item.flightBank + 0.16 * dodge + (item.near ? 0.09 * Math.sin(time * 2 + item.flightOffset * tau) : 0);
@@ -227,6 +238,32 @@
     ellipse(ctx, palette.pelicanPrimary, 9.5, -3.5, 0.71, 0.68);
   }
 
+  function gull(ctx, palette, bird, shadowOnly) {
+    ctx.translate(bird.x + (shadowOnly ? 34 : 0), bird.y + (shadowOnly ? 55 : 0));
+    ctx.rotate(bird.h);
+    const reach = 15 * (0.68 + 0.32 * Math.cos(bird.ph));
+    const wing = shadowOnly ? palette.shade : palette.gullWing;
+    if (shadowOnly) ctx.globalAlpha *= 0.12;
+    for (const side of [-1, 1]) {
+      const extent = reach * side;
+      ctx.fillStyle = wing;
+      ctx.beginPath();
+      ctx.moveTo(1, 0);
+      ctx.quadraticCurveTo(2.5, extent * 0.44, -3, extent + side);
+      ctx.quadraticCurveTo(-4.3, extent * 0.93, -4.7, extent * 0.50);
+      ctx.quadraticCurveTo(-4.0, extent * 0.27, -3.4, 0);
+      ctx.fill();
+      if (!shadowOnly) {
+        fill(ctx, palette.gullTip, [-1.25, extent * 0.78, -3, extent + side,
+          -4.1, extent * 0.91, -4.25, extent * 0.76]);
+      }
+    }
+    const body = shadowOnly ? palette.shade : palette.gullBody;
+    fill(ctx, body, [-4, -1.35, -8.5, -2.35, -8.5, 2.35, -4, 1.35]);
+    ellipse(ctx, body, 0.8, 0, 6.2, 1.9);
+    if (!shadowOnly) ellipse(ctx, palette.yellow, 7.2, 0, 0.9, 0.7);
+  }
+
   function walker(ctx, palette, item) {
     const stride = Math.sin(item.gait) * 2.5;
     const rise = Math.abs(Math.cos(item.gait)) * 0.75;
@@ -238,8 +275,8 @@
     stroke(ctx, palette.ink, 1.65, [1.5, -6, 1 - stride * 0.65, -3, 1 - stride, -0.5]);
     ctx.translate(0, -rise);
     const wave = item.clickPose || 0;
-    stroke(ctx, skin, 1.35, [1.8, -12, 3.5 + wave * 1.8, -9.5 - wave * 4,
-      3 + stride * 0.45 + wave * 3.1, -7.5 - wave * 10]);
+    stroke(ctx, skin, 1.35, [1.8, -12, 3.5 + wave * 1.8, -9.5 - wave * 3.3,
+      3 + stride * 0.45 + wave * 3.1, -7.5 - wave * 8.3]);
     fill(ctx, top, [-2, -12, 2, -13, 2.7, -7, -2.35, -6.5]);
     ellipse(ctx, skin, 0.7, -14.4, 2.2, 2.5);
     ellipse(ctx, palette.hair, -0.5, -15.1, 1.2, 2);
@@ -280,7 +317,7 @@
       stroke(ctx, palette.red, 0.86, [side * 3, 0, side * 5, 1.1, side * 6.9, 2 + twitch]);
       stroke(ctx, palette.tile, 0.9, [side * 3.4, -1, side * 5.5, 0, side * 7.5, 0.2 - twitch]);
       stroke(ctx, palette.red, 1.0, [side * 3.2, -2, side * 5.1, -2.8, side * 6.2, -3.4]);
-      const lift = (item.clickPose || 0) * 3.8;
+      const lift = (item.clickPose || 0) * (side === item.clickSide ? 3.0 : 1.35);
       ellipse(ctx, palette.coral, side * 6.2, -4.25 + 0.35 * twitch - lift, 1.65, 1.45);
       fill(ctx, palette.coral, [side * 5, -4.5 - lift, side * 5.25, -6 - lift, side * 6.3, -4.8 - lift]);
     }
@@ -332,7 +369,11 @@
 
   function create(canvas) {
     const ctx = canvas.getContext('2d');
-    if (!ctx) return { layout() {}, setExclusions() {}, draw() {}, move() {}, leave() {}, click() {}, clickBird() { return false; } };
+    if (!ctx) return {
+      layout() {}, setExclusions() {}, draw() {}, move() {}, leave() {},
+      click() { return false; }, clickBird() { return false; },
+      clickObject() { return false; }, ripple() { return false; }
+    };
 
     let width = 0;
     let height = 0;
@@ -357,6 +398,7 @@
     let rabbitStageAt = null;
     let rabbitGrowthStartedAt = null;
     let rabbitRepopulateAt = 0;
+    const alligators = window.BeachAlligators?.create(open);
 
     function open(x, y, pad) {
       return x >= pad && x <= width - pad && y >= pad && y <= height - pad
@@ -473,7 +515,7 @@
             + Math.abs(point.y / height - 0.63) * 48;
           if (score < best) {
             best = score;
-            beacon = { ...point, type: 'lighthouse', highlight: 0 };
+            beacon = { ...point, type: { type: 'lighthouse', radius: 16 } };
           }
         }
       }
@@ -498,7 +540,7 @@
           const item = former || {
             id, type, route, phase: route === formation ? leaderPhase - index * 0.085 : variation * tau,
             gait: variation * tau, variant: Math.floor(variation * 4),
-            highlight: 0, near: false, facing: 1, reactX: 0, reactY: 0, opacity: 0,
+            near: false, facing: 1, reactX: 0, reactY: 0, opacity: 0,
           };
           if (!former && type.type === 'pelican') {
             item.flightOffset = variation;
@@ -510,6 +552,7 @@
         }
       }
       setRabbitHabitat(settings, candidatePoints, changedSeed);
+      alligators?.layout(environment, candidatePoints(), seed);
       drawn = [];
     }
 
@@ -565,7 +608,7 @@
         const y = origin.y + Math.sin(direction) * distance;
         if (!rabbitHabitat(x, y) || !rabbitSpace(x, y, null, 16)) continue;
         const serial = ++rabbitSerial;
-        rabbits.push({ type: rabbitType, x, y, founder, serial, bornAt: time, opacity: 0, highlight: 0,
+        rabbits.push({ type: rabbitType, x, y, founder, serial, bornAt: time, opacity: 0,
           size: founder ? 1 : 0.63, facing: Math.cos(angle) >= 0 ? 1 : -1,
           heading: angle, target: angle, nextPlan: time + 0.09 * (serial % 5), runTime: 0 });
         return true;
@@ -656,7 +699,7 @@
       }
       rabbit.size = rabbit.founder ? 1 : 0.63 + 0.37 * Math.min(1, age / 27);
       rabbit.opacity = Math.min(1, age * 3);
-      rabbit.highlight = Math.max(0, rabbit.highlight - delta);
+
       if (rabbit.leaveAt != null) rabbit.opacity *= Math.max(0, 1 - (time - rabbit.leaveAt) / 1.4);
 
       const depth = terrain(rabbit.x, rabbit.y);
@@ -770,22 +813,17 @@
       }
     }
 
-    function clickRabbit(x, y, settings) {
-      if (Number(settings.leccamuffo ?? 1) === 0 || Number(settings.interactiveEffects ?? 1) === 0 || !open(x, y, 0)) return false;
-      for (let index = drawn.length - 1; index >= 0; index--) {
-        const rabbit = drawn[index];
-        if (rabbit.type.type !== 'rabbit' || rabbit.lostAt != null || rabbit.opacity < 0.45) continue;
-        const radius = 8.5 * rabbit.size;
-        if (((x - rabbit.x) / radius) ** 2 + ((y - rabbit.y + radius * 0.72) / (radius * 1.16)) ** 2 > 1) continue;
-        if (!(rabbit.startledUntil > lastTime)) {
-          rabbit.startledHeading = Math.atan2(rabbit.y - y, rabbit.x - x);
-          rabbit.startledUntil = lastTime + 1.05;
-          rabbit.nextPlan = lastTime;
-          rabbit.highlight = 0.7;
-        }
-        return true;
-      }
-      return false;
+    function rabbitHit(rabbit, x, y) {
+      const radius = 8.5 * rabbit.size;
+      return ((x - rabbit.x) / radius) ** 2 + ((y - rabbit.y + radius * 0.72) / (radius * 1.16)) ** 2 <= 1;
+    }
+
+    function startleRabbit(rabbit, x, y) {
+      if (rabbit.startledUntil > lastTime) return;
+      const dx = rabbit.x - x, dy = rabbit.y - y - rabbit.size * 5;
+      rabbit.startledHeading = Math.hypot(dx, dy) > 1 ? Math.atan2(dy, dx) : rabbit.heading;
+      rabbit.startledUntil = lastTime + 0.75;
+      rabbit.nextPlan = lastTime;
     }
 
     function tint(lighting, brightness) {
@@ -819,8 +857,9 @@
 
     function clickPose(item, time, effects) {
       if (!effects || item.clickedAt == null) return 0;
-      const age = (time - item.clickedAt) / 0.96;
-      return age >= 1 ? 0 : ramp(0, 0.16, age) * (1 - ramp(0.36, 1, age));
+      const duration = item.type.type === 'lighthouse' ? 1.25 : 0.83;
+      const age = (time - item.clickedAt) / duration;
+      return age >= 1 ? 0 : ramp(0, 0.26, age) * (1 - ramp(0.40, 1, age));
     }
 
     function setPelicanEvasion(item, side, fromWave) {
@@ -865,7 +904,8 @@
         item.waveExposed = undefined;
         return;
       }
-      item.escape ||= beginGroundEscape(item, x, y, surge);
+      const fleeing = surge ? alligators?.walkerPosition(item) : null;
+      item.escape ||= beginGroundEscape(item, fleeing?.x ?? x, fleeing?.y ?? y, surge);
       const escape = item.escape;
       if (!escape) return;
       const clear = (px, py) => open(px, py, item.type.radius);
@@ -908,9 +948,40 @@
       return item.waveOpacity > 0 && clear(item.x, item.y);
     }
 
+    function boatDrift(item, time, delta, surge) {
+      const wave = item.waveDrift;
+      const clear = (x, y) => open(x, y, item.type.radius);
+      window.BeachSurge.carry(wave, surge, delta, terrain, clear);
+      if (wave.done) {
+        item.waveDrift = null;
+        item.phase += Math.PI * 0.84 + random(seed + Math.floor(time * 40) + item.variant * 67) * 1.6;
+        item.variant = (item.variant + 1) % 4;
+        item.clickedAt = null;
+        item.clickPose = 0;
+        item.launchedAt = time;
+        return;
+      }
+      item.x = wave.x;
+      item.y = wave.y;
+      item.waveOpacity = wave.opacity;
+      const forward = Math.cos(wave.heading);
+      if (Math.abs(forward) > 0.24) item.facing = Math.sign(forward);
+      return wave.opacity > 0 && clear(item.x, item.y);
+    }
+
     function animate(item, time, delta, settings, surge) {
       const { type, route } = item;
       const isPelican = type.type === 'pelican';
+      const isBoat = type.type === 'boat';
+      if (isBoat && item.waveDrift) {
+        item.clickPose = clickPose(item, time, Number(settings.interactiveEffects ?? 1) !== 0);
+        const drifting = boatDrift(item, time, delta, surge);
+        if (drifting !== undefined) return drifting;
+      }
+      if (isBoat && item.launchedAt != null) {
+        item.waveOpacity = ramp(0, 0.83, time - item.launchedAt);
+        if (item.waveOpacity === 1) item.launchedAt = null;
+      }
       const speed = fraction(settings[type.speed], isPelican ? 35 : 50);
       const turning = -Math.sin(item.phase);
       const footSpeed = type.rate * speed * 1.65;
@@ -932,7 +1003,7 @@
       const avoidY = strength * (y - (pointer?.y ?? y)) / Math.max(2, distance);
       item.reactX += (avoidX - item.reactX) * Math.min(1, delta * 6);
       item.reactY += (avoidY - item.reactY) * Math.min(1, delta * 6);
-      item.highlight = near && !item.near ? 0.64 : Math.max(0, item.highlight - delta);
+
       item.near = near;
       item.clickPose = clickPose(item, time, effects);
       if (type.type === 'walker') {
@@ -970,20 +1041,22 @@
         }
       }
       let reactX = item.reactX, reactY = item.reactY;
-      if (type.type === 'boat') {
-        item.waveLean = surge ? window.BeachSurge.undertow(surge, -terrain(x, y)) : 0;
-        if (item.waveLean > 0) {
-          const push = window.BeachSurge.inland(terrain, x, y, 13, (px, py) => inHabitat(px, py, type, terrain));
-          if (push) {
-            reactX += push.x * item.waveLean * 20;
-            reactY += push.y * item.waveLean * 20;
+      if (isBoat) {
+        const boatX = item.x ?? x, boatY = item.y ?? y;
+        if (!surge) item.waveProbe = null;
+        else if (item.waveProbe !== Math.floor(surge.progress * 18)
+          && window.BeachSurge.intercepts(surge, terrain(boatX, boatY))) {
+          item.waveProbe = Math.floor(surge.progress * 18);
+          const wave = window.BeachSurge.capture(surge, boatX, boatY, terrain, (px, py) => open(px, py, type.radius));
+          if (wave) {
+            item.waveDrift = wave;
+            item.clickPose = 0;
+            return boatDrift(item, time, delta, surge);
           }
         }
-        reactX += route.dx * item.clickPose * item.clickSide * 14 || 0;
-        reactY += route.dy * item.clickPose * item.clickSide * 14 || 0;
       } else if (type.type === 'crab' && item.clickPose) {
-        reactX += route.dx * item.clickPose * item.clickSide * 7;
-        reactY += route.dy * item.clickPose * item.clickSide * 7;
+        reactX += route.dx * item.clickPose * item.clickSide * 4.5;
+        reactY += route.dy * item.clickPose * item.clickSide * 4.5;
       }
       if (inHabitat(x + reactX, y + reactY, type, terrain)) {
         item.x = x + reactX;
@@ -1015,7 +1088,7 @@
       ctx.stroke();
     }
 
-    function draw(time, settings, lighting, tsunamiProgress = -1, surge = null) {
+    function draw(time, settings, lighting, tsunamiProgress = -1, surge = null, aerial = []) {
       if (!surge && tsunamiProgress > 0) {
         surge = window.BeachSurge?.at(tsunamiProgress, settings.sigma, number(settings.tsunamiIntensity, 75), width, height);
       }
@@ -1025,9 +1098,15 @@
       if (!effects) ripples.length = 0;
       if (hasPaint) ctx.clearRect(0, 0, width, height);
       hasPaint = false;
-      if (!movers.length && !beacon && !ripples.length && !rabbitHome) return;
+      if (!movers.length && !beacon && !ripples.length && !rabbitHome && !alligators && !aerial.length) return;
       const brightness = fraction(settings.brightness, 100);
       tint(lighting, brightness);
+      for (const bird of aerial) {
+        if (bird.x < -54 || bird.x > width + 20 || bird.y < -75 || bird.y > height + 20) continue;
+        ctx.save();
+        gull(ctx, palette, bird, true);
+        ctx.restore();
+      }
       const ringSegments = Number(settings.quality ?? 1) > 0 ? 44 : 26;
       for (let index = ripples.length - 1; index >= 0; index--) {
         const ripple = ripples[index];
@@ -1037,9 +1116,9 @@
           continue;
         }
         const fade = 1 - clamp(age / 1.65, 0, 1);
-        const size = 5 + (1 - fade * fade) * 67;
-        ring(ripple.x, ripple.y, size, fade * 0.79 * brightness, ringSegments);
-        ring(ripple.x, ripple.y, size - 6, size > 10 ? fade * 0.40 * brightness : 0, ringSegments);
+        const size = 3 + (1 - fade * fade) * 35;
+        ring(ripple.x, ripple.y, size, fade * 0.46 * brightness, ringSegments);
+        ring(ripple.x, ripple.y, size - 5, size > 10 ? fade * 0.18 * brightness : 0, ringSegments);
         hasPaint = true;
       }
 
@@ -1047,11 +1126,6 @@
         * fraction(settings.lighthouseIntensity, 65) * brightness;
       let litBeacon = null;
       if (beacon && beaconFits(beacon, terrain)) {
-        beacon.highlight = Math.max(0, beacon.highlight - delta);
-        const near = effects && pointer && pointer.x > beacon.x - 18 && pointer.x < beacon.x + 18
-          && pointer.y > beacon.y - 69 && pointer.y < beacon.y + 8;
-        if (near && !beacon.near) beacon.highlight = 0.64;
-        beacon.near = near;
         const signal = clickPose(beacon, time, effects);
         let alarm = 0;
         if (!surge) beacon.waveExposed = undefined;
@@ -1065,9 +1139,9 @@
             }
           }
         }
-        glow = Math.max(glow, (signal * 0.9 + alarm * 0.56) * brightness);
+        glow = Math.max(glow, (signal * 0.56 + alarm * 0.56) * brightness);
         if (glow > 0.018) {
-          const rate = fraction(settings.lighthouseSpeed) * 0.87 + signal * 2.8 + alarm;
+          const rate = fraction(settings.lighthouseSpeed) * 0.87 + signal * 1.6 + alarm;
           beacon.angle = ((beacon.angle ?? -0.27) + delta * rate) % tau;
           drawBeam(ctx, beacon, beacon.angle, clamp(width * 0.28, 155, 480), glow);
         }
@@ -1076,28 +1150,36 @@
 
       const visible = movers.filter(item => animate(item, time, delta, settings, surge));
       updateRabbits(time, delta, settings, surge, visible);
+      if (alligators) {
+        const walkers = visible.filter(item => item.type.type === 'walker');
+        const reptiles = alligators.update(time, delta, walkers, surge, Number(settings.alligators ?? 1) !== 0);
+        visible.push(...reptiles);
+      }
       if (litBeacon) visible.push(litBeacon);
-      visible.sort((first, second) => first.y - second.y);
+      // Use this order for painting and hit testing. Flight is above the ground plane.
+      visible.sort((first, second) => Number(first.type.type === 'pelican') - Number(second.type.type === 'pelican')
+        || first.y - second.y);
       for (const item of visible) {
         ctx.save();
         ctx.translate(item.x, item.y + (item.sink || 0));
-        if (item.type.type === 'rabbit') ctx.globalAlpha *= item.opacity;
+        if (item.type.type === 'rabbit' || item.type.type === 'alligator') ctx.globalAlpha *= item.opacity;
         else if (item.waveOpacity != null) ctx.globalAlpha *= item.waveOpacity;
-        const canHighlight = item.type.type === 'pelican' ? birdEffects(settings) : effects;
-        if (canHighlight && item.highlight > 0) {
-          const opacity = Math.min(1, item.highlight) * 0.79 * brightness;
-          const size = item === litBeacon ? 20 : item.type.radius * 0.88;
-          ellipse(ctx, `rgba(255,248,207,${opacity})`, 0, 1, size, size * 0.30);
-        }
         if (item === litBeacon) lighthouse(ctx, palette, glow);
         else if (item.type.type === 'boat') sailboat(ctx, palette, item, time, lighting);
         else if (item.type.type === 'walker') walker(ctx, palette, item);
         else if (item.type.type === 'pelican') pelican(ctx, palette, item, time);
         else if (item.type.type === 'rabbit') rabbit(ctx, palette, item, lighting, brightness);
+        else if (item.type.type === 'alligator') window.BeachAlligators.draw(ctx, palette, item, time);
         else crab(ctx, palette, item);
         ctx.restore();
       }
-      hasPaint ||= visible.length > 0;
+      for (const bird of aerial) {
+        if (bird.x < -20 || bird.x > width + 20 || bird.y < -20 || bird.y > height + 20) continue;
+        ctx.save();
+        gull(ctx, palette, bird, false);
+        ctx.restore();
+      }
+      hasPaint ||= visible.length > 0 || aerial.length > 0;
       drawn = visible;
     }
 
@@ -1121,44 +1203,63 @@
 
         const side = Math.abs(across) < 1 ? item.variant % 2 * 2 - 1 : -Math.sign(across);
         setPelicanEvasion(item, side, false);
-        item.highlight = 0.48;
         return true;
       }
       return false;
     }
 
     function objectHit(item, x, y) {
-      const dx = x - item.x, dy = y - item.y;
-      if (item === beacon) return Math.abs(dx) <= 16 && dy >= -69 && dy <= 6;
+      const dx = x - item.x, dy = y - item.y - (item.sink || 0);
+      if (item.type.type === 'alligator') return window.BeachAlligators?.hit(item, x, y) ?? false;
+      if (item.type.type === 'rabbit') return item.lostAt == null && item.opacity >= 0.45 && rabbitHit(item, x, y);
+      if (item === beacon) {
+        return (Math.abs(dx) <= 16 && dy >= -7 && dy <= 6)
+          || (Math.abs(dx) <= 9 && dy >= -65 && dy < -7)
+          || (Math.abs(dx) <= 12 && dy >= -51 && dy <= -43);
+      }
       if (item.type.type === 'walker') return Math.abs(dx) <= 8 && dy >= -20 && dy <= 4;
       if (item.type.type === 'crab') return (dx / 7) ** 2 + ((dy + 1) / 5) ** 2 <= 1;
       if (item.type.type === 'boat') {
-        const hull = (dx / 20) ** 2 + ((dy - 1) / 8) ** 2 <= 1;
-        return hull || (Math.abs(dx) < 14 && dy >= -28 && dy <= 0);
+        const roll = item.drawnRoll || 0;
+        const horizontal = dx * item.facing;
+        const front = Math.cos(roll) * horizontal + Math.sin(roll) * dy;
+        const altitude = -Math.sin(roll) * horizontal + Math.cos(roll) * dy;
+        const hull = (front / 20) ** 2 + ((altitude - 1) / 8) ** 2 <= 1;
+        return hull || (altitude >= -28 && altitude <= 0 && Math.abs(front) < 4 + (altitude + 28) * 0.47);
       }
       return false;
     }
 
-    function click(x, y, settings) {
+    function clickObject(x, y, settings) {
       if (Number(settings.interactiveEffects ?? 1) === 0 || !open(x, y, 0)) return false;
-      if (clickRabbit(x, y, settings)) return true;
       for (let index = drawn.length - 1; index >= 0; index--) {
         const item = drawn[index];
         if (item.escape?.lostAt != null || (item.waveOpacity ?? 1) < 0.4 || !objectHit(item, x, y)) continue;
-        if (item.clickedAt == null || lastTime - item.clickedAt > 0.95) {
+        if (item.type.type === 'alligator') return alligators?.click(item, lastTime) ?? false;
+        if (item.type.type === 'rabbit') {
+          if (Number(settings.leccamuffo ?? 1) === 0) continue;
+          startleRabbit(item, x, y);
+        } else if (item.clickedAt == null || lastTime - item.clickedAt > 0.95) {
           item.clickedAt = lastTime;
           item.clickSide = Math.sign(x - item.x) || item.facing || 1;
-          item.highlight = 0.92;
         }
         return true;
       }
-      if (terrain(x, y) >= -2) return false;
+      return false;
+    }
+
+    function ripple(x, y, settings) {
+      if (Number(settings.interactiveEffects ?? 1) === 0 || !open(x, y, 0) || terrain(x, y) >= -2) return false;
       if (ripples.length === 7) ripples.shift();
       ripples.push({ x, y, start: lastTime ?? 0 });
       return true;
     }
 
-    return { layout, setExclusions, draw, move, leave, click, clickBird };
+    function click(x, y, settings) {
+      return clickBird(x, y, settings) || clickObject(x, y, settings) || ripple(x, y, settings);
+    }
+
+    return { layout, setExclusions, draw, move, leave, click, clickBird, clickObject, ripple };
   }
 
   window.BeachScenery = { create };

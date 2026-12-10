@@ -44,6 +44,13 @@
 - Il rilevamento della finestra sotto il puntatore raggiunge la Scrivania del Finder anche in presenza dei livelli trasparenti creati da Dock e WindowManager durante **Mostra scrivania**. Le finestre reali e le icone mantengono la priorità.
 - Verificati importazione di PNG e GIF, generazione del primo fotogramma, configurazione dei temi, controllo dei percorsi nel manifest e rifiuto dei collegamenti simbolici nei pacchetti.
 
+## Profondità della scena e tsunami nella versione 0.3.1
+
+- Verificato l’ordine di disegno di velieri, pellicani e gabbiani in WebKit. Il test confronta i colori dei pixel nelle zone in cui le sagome si incrociano e verifica che gli uccelli compaiano sopra le figure di terra e di mare.
+- Provate tutte e cinque le varianti di palma con il framebuffer WebGL. I punti di entrambe le metà della chioma si spostano insieme durante un clic e la radice rimane fissa. Il clic segue la sagoma in movimento.
+- Verificati l’inseguimento senza contatto, il rientro in acqua, l’immersione e il ricambio degli alligatori. Se lo tsunami inizia durante l’inseguimento, la fuga dall’onda ha la precedenza.
+- I test del trasporto marino verificano l’intercettazione, il percorso continuo attorno agli ostacoli, l’approdo sulla sabbia, la dissolvenza e il ricambio in mare. Gli oggetti fuori dal fronte proseguono la loro rotta.
+
 ## Ripetere i controlli
 
 Dalla radice del progetto usa gli strumenti di sviluppo di Xcode e Node. L’app distribuita include le risorse necessarie al suo funzionamento.
@@ -55,6 +62,8 @@ node Tests/pelicans.cjs
 node Tests/gulls.cjs
 node Tests/palms.cjs
 node Tests/scenery-interactions.cjs
+node Tests/alligators.cjs
+node Tests/tsunami-transport.cjs
 swiftc -parse-as-library AlexEmmeDesktop/DesktopInput.swift Tests/DesktopInputGeometryTests.swift -o /tmp/alexemme-coordinates
 /tmp/alexemme-coordinates
 swiftc -parse-as-library AlexEmmeDesktop/{WallpaperHost,WallpaperLibrary}.swift Tests/WallpaperCoverageTests.swift -o /tmp/alexemme-coverage
@@ -66,6 +75,8 @@ swiftc -parse-as-library Tests/NativeThemeSmoke.swift -o /tmp/alexemme-native-sm
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-bird-smoke.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-timer-settings.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-performance.js
+/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-depth-order.js
+/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-palms-mesh.js
 ```
 
 

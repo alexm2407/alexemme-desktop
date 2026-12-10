@@ -8,9 +8,11 @@ Scarica la versione gratuita dalla [pagina delle release](https://github.com/ale
 
 I conigli partono da due. Gli adulti si avvicinano e nascono cuccioli quando trovano spazio sulla sabbia, fino a 15 esemplari. Dopo il picco il gruppo si riduce gradualmente a due e il ciclo riparte. In **Impostazioni… → Animali e passeggiatori** puoi cambiare il limite, la velocità o disattivare la colonia.
 
-Fai clic su fauna, passeggiatori, imbarcazioni, palme o faro per provocare una reazione. Un clic nell’acqua produce un’increspatura. La voce **Effetti del puntatore** controlla queste interazioni. Puoi disattivare separatamente i clic sugli uccelli. L’accesso al Finder permette all’app di riconoscere le icone e lasciare loro i clic.
+Gli alligatori entrano in scena vicino alla riva. Inseguono brevemente chi passeggia sulla sabbia e poi rientrano in acqua, dove si immergono fino a sparire. I passeggiatori riescono sempre a sfuggire all’alligatore. Puoi attivarli o disattivarli in **Animali e passeggiatori → Mostra alligatori**.
 
-**Mare e onde → Effetto Tsunami** è disattivato all’inizio. Quando arriva l’onda, gli animali e i passeggiatori cercano riparo. Chi viene raggiunto dall’acqua scompare in dissolvenza. Gli uccelli cambiano rotta, le imbarcazioni vengono spinte, le palme si piegano e il faro lampeggia. La spiaggia torna a popolarsi dopo la ritirata del mare.
+Fai clic su fauna, passeggiatori, imbarcazioni, palme o faro per provocare una breve reazione. Le imbarcazioni accennano una virata o una pagaiata e la chioma delle palme oscilla dalla base delle fronde alla punta. Gli uccelli passano davanti alle imbarcazioni e alle figure a terra. Un clic in acqua libera produce un’increspatura. La voce **Effetti del puntatore** controlla le interazioni. Puoi disattivare separatamente i clic sugli uccelli. L’accesso al Finder permette all’app di riconoscere le icone e lasciare loro i clic.
+
+**Mare e onde → Effetto Tsunami** è disattivato all’inizio. Quando arriva l’onda, animali e passeggiatori a terra cercano riparo. Chi viene travolto svanisce in dissolvenza. I velieri, i kayak e gli alligatori in acqua intercettati dal fronte vengono accompagnati sulla sabbia. Lì svaniscono gradualmente e dopo la ritirata si generano nuovi esemplari in mare. Gli uccelli cambiano rotta, le palme si piegano e il faro lampeggia.
 
 ### Timer di concentrazione
 
