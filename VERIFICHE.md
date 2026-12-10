@@ -51,6 +51,16 @@
 - Verificati l’inseguimento senza contatto, il rientro in acqua, l’immersione e il ricambio degli alligatori. Se lo tsunami inizia durante l’inseguimento, la fuga dall’onda ha la precedenza.
 - I test del trasporto marino verificano l’intercettazione, il percorso continuo attorno agli ostacoli, l’approdo sulla sabbia, la dissolvenza e il ricambio in mare. Gli oggetti fuori dal fronte proseguono la loro rotta.
 
+## Temi, coste e interazioni nella versione 0.4.0
+
+- Provate l’importazione di due temi animati e la selezione indipendente dalla spiaggia predefinita. Il test copre la persistenza delle modifiche per tema, le durate condivise del timer e i formati immagine precedenti.
+- Sul Mac, Calendario e Meteo sono stati identificati con i loro rettangoli reali al livello dei widget della Scrivania. Il test del campo costiero verifica che i loro bordi siano a terra e che il canale a mare rimanga aperto.
+- In WebKit, il clic in due tempi mantiene il bersaglio per velieri, gabbiani, canoe e passeggiatori mentre si spostano. I widget nativi mantengono la priorità.
+- Verificato il disegno delle ombre proiettate per gli uccelli e del movimento dell’ombra nelle cinque varianti di palma durante il clic. La radice resta ferma.
+- Il confronto di pixel con e senza le rocce distingue quelle emerse sulla costa da quelle sui bassi fondali e conferma che il mare aperto conserva lo stesso aspetto.
+- Ricostruita la geometria della Scrivania da 1.512 × 982 punti, con due widget in alto, l’icona centrale e la costa sul lato destro. Conigli e passeggiatori sono stati osservati sia sull’isola centrale sia nella parte bassa della costa. I due passeggiatori restano presenti con almeno dieci conigli in scena.
+- Verificati la sopravvivenza nell’entroterra, la sommersione prolungata nella fascia costiera e il rientro dei mezzi in mare. Nelle simulazioni su due conformazioni della costa, i 139 soggetti intercettati dall’onda hanno raggiunto la sabbia e sono poi rientrati in mare.
+
 ## Ripetere i controlli
 
 Dalla radice del progetto usa gli strumenti di sviluppo di Xcode e Node. L’app distribuita include le risorse necessarie al suo funzionamento.
@@ -64,10 +74,12 @@ node Tests/palms.cjs
 node Tests/scenery-interactions.cjs
 node Tests/alligators.cjs
 node Tests/tsunami-transport.cjs
+node Tests/pointer-objects.cjs
+node Tests/land-distribution.cjs
 swiftc -parse-as-library AlexEmmeDesktop/DesktopInput.swift Tests/DesktopInputGeometryTests.swift -o /tmp/alexemme-coordinates
 /tmp/alexemme-coordinates
 swiftc -parse-as-library AlexEmmeDesktop/{WallpaperHost,WallpaperLibrary}.swift Tests/WallpaperCoverageTests.swift -o /tmp/alexemme-coverage
-swiftc -parse-as-library AlexEmmeDesktop/WallpaperLibrary.swift Tests/WallpaperLibraryTests.swift -o /tmp/alexemme-library
+swiftc -parse-as-library AlexEmmeDesktop/{WallpaperLibrary,Settings}.swift Tests/WallpaperLibraryTests.swift -o /tmp/alexemme-library
 /tmp/alexemme-library
 /tmp/alexemme-coverage
 swiftc -parse-as-library Tests/NativeThemeSmoke.swift -o /tmp/alexemme-native-smoke
@@ -77,10 +89,12 @@ swiftc -parse-as-library Tests/NativeThemeSmoke.swift -o /tmp/alexemme-native-sm
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-performance.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-depth-order.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-palms-mesh.js
+/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-desktop-targets.js
+/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-coast-materials.js
 ```
 
 
-Per il confronto delle palette, usa `flat.html` del tema Spiaggia e il verificatore WebKit del progetto originale AlexEmme Beach.
+Per ripetere il confronto storico della palette della versione 0.2.0, usa `flat.html` del tema Spiaggia e il verificatore WebKit del progetto originale AlexEmme Beach.
 
 ```sh
 swiftc '../AlexEmme Beach/preview/webkit.swift' -o /tmp/alexemme-palette-webkit

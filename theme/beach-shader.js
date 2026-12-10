@@ -40,6 +40,41 @@ float hash2(vec2 p) {
 }
 float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
 vec4 N(vec2 p, float scale) { return texture(uNoise, p / scale + uSeed * 0.013); }
+// Irregular, sunlit rocks in a narrow coastal strip. The cell spacing keeps
+// the rock and its shadow within one lookup even in the closest view.
+vec3 coastalStones(vec3 surface, vec2 p, float depth, float grit) {
+  float band = ss(-30.0, -14.0, depth) * (1.0 - ss(39.0, 68.0, depth));
+  if (band < 0.002) return surface;
+  const float size = 58.0;
+  mat2 twist = mat2(0.94, 0.342, -0.342, 0.94);
+  vec2 grid = twist * p / size;
+  vec2 cell = floor(grid);
+  vec2 key = cell + vec2(uSeed * 1.7, uSeed * 1.31);
+  float pick = hash2(key + 9.1);
+  float patchNoise = N(cell * size + 22.0, 245.0).a;
+  if (pick > mix(0.42, 0.76, ss(0.27, 0.67, patchNoise))) return surface;
+  vec2 center = 0.5 + 0.26 * (vec2(hash2(key + 3.2), hash2(key + 8.6)) - 0.5);
+  vec2 displaced = (fract(grid) - center) * size;
+  float radius = mix(4.0, 15.0, pow(hash2(key + 2.4), 1.8));
+  if (dot(displaced, displaced) > pow(radius + 8.0, 2.0)) return surface;
+
+  vec2 axis = normalize(vec2(hash2(key + 13.2) - 0.49, 0.36));
+  vec2 position = vec2(dot(displaced, axis), dot(displaced, vec2(-axis.y, axis.x))) / radius;
+  float narrow = mix(1.05, 1.62, hash2(key + 7.3));
+  vec2 shape = vec2(position.x, position.y * narrow);
+  float facet = N(p + key, 29.0).g - 0.50;
+  float outline = mix(length(shape), max(abs(shape.x), abs(shape.y) + abs(shape.x) * 0.22), 0.45) + facet * 0.30;
+  float edge = 1.0 - ss(0.72, 0.94, outline);
+  float shade = 1.0 - ss(0.71, 1.19, length((position - vec2(0.13, 0.22)) * vec2(1.0, narrow)));
+  float relief = clamp(0.52 - dot(shape, normalize(vec2(0.45, 0.7))) * 0.43 + facet * 0.29, 0.08, 1.0);
+  vec3 base = mix(vec3(0.29, 0.245, 0.195), vec3(0.58, 0.49, 0.38), hash2(key + 4.9));
+  vec3 lit = mix(base * 0.73, base * 1.27 + vec3(0.044, 0.033, 0.018), relief);
+  lit += vec3(grit - 0.5) * 0.085;
+  float sinking = ss(4.0, 54.0, depth);
+  vec3 stone = mix(lit * uSandLight, lit * vec3(0.59, 0.83, 0.78) * uShallowsLight, sinking);
+  surface *= 1.0 - shade * band * (1.0 - sinking * 0.75) * 0.29;
+  return mix(surface, stone, edge * band * (1.0 - 0.71 * sinking));
+}
 float fieldS(sampler2D t, vec2 p) { return texture(t, (p / uStep + 0.5) / uGrid).r; }
 
 vec3 seaRamp(float v) {
@@ -293,10 +328,19 @@ void main() {
     col = mix(col, FOAM * uFoamLight, foam * uFoamAmount);
   } else {
     // ---------- 沙滩（干沙 + 靠水的一窄条常湿带）----------
-    float wet = ss(-7.0 - 3.0 * shoreE, 1.0, s) * 0.2;
-    col = clamp(mix(sandRamp((g1 - 0.5) * 0.1 * gAmt), WETSAND, wet * 3.0) + uSandShift, 0.0, 1.0) * uSandLight;
-    col *= 1.0 - 0.03 * ss(0.4, 0.8, N(p, 900.0).r) * (1.0 - wet);               // 干沙上极轻的大块明暗
+    float relief = N(p, 74.0).r - 0.5;
+    float contour = (N(p, 260.0).g - 0.5) * 7.0;
+    float wet = ss(-17.5 - 8.0 * shoreE, 1.5, s + contour);
+    float damp = ss(-42.0, -3.0, s + contour) * (1.0 - wet);
+    vec3 ivory = sandRamp(max(0.0, (g1 - 0.50) * 0.11 * gAmt));
+    vec3 dry = mix(ivory, vec3(0.96, 0.85, 0.67), 0.27 + relief * 0.22);
+    vec3 moist = mix(vec3(0.88, 0.78, 0.61), WETSAND * vec3(0.94, 0.91, 0.87), wet);
+    vec3 sand = mix(dry, moist, wet * 0.76 + damp * 0.29);
+    float stipple = (g2 - 0.5) * (0.08 + 0.025 * wet) + relief * 0.077;
+    col = clamp(sand * (1.0 + stipple) + uSandShift, 0.0, 1.0) * uSandLight;
   }
+
+  col = coastalStones(col, p, s, g2);
 
   // ---------- 一层层冲上沙滩的薄水 ----------
   // 同时有 3 层：各自推进 → 停住 → 回落，最高点各不相同；前沿一道颗粒白边，退去后留下慢慢消失的湿痕

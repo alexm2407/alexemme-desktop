@@ -54,9 +54,10 @@ const frame = now => {
 
 assert(!clickPalm(400, 423), 'Prima del disegno le palme non intercettano clic');
 vm.runInContext('beachPalmsScene = fixture', context);
-assert(!clickPalm(430, 437), 'L’ombra e la sabbia vicina restano escluse');
+assert(!clickPalm(435, 435), 'La sabbia vicina resta esclusa');
 assert(findPalmAt(400, 423)?.palm === palm && !palm.rustle, 'Il test della sagoma non avvia la reazione');
-assert(clickPalm(400, 423), 'Il clic sul tronco raggiunge le fronde');
+assert(!findPalmAt(409, 451) && findPalmAt(409, 451, true)?.palm === palm, 'La chioma proiettata è cliccabile');
+assert(clickPalm(409, 451), 'Il clic sull’ombra raggiunge le fronde');
 
 const reaction = palm.rustle;
 const moved = frame(100);
@@ -64,13 +65,14 @@ assert.deepEqual(moved[0], ['root', 400, 430, .5, 0], 'La radice non cambia posi
 assert(Math.abs(moved[1][1]) > 5, 'La fronda riceve una raffica visibile');
 assert.deepEqual(moved[3].slice(0, 3), ['crown', 0, 0], 'Le altre palme non si muovono');
 assert(drawCalls[0][0] === 'mesh' && drawCalls[0][2] > 4, 'La palma in movimento usa la superficie deformabile');
-assert.deepEqual(drawCalls[1], ['quad', 0, 4], 'La palma ferma usa un solo quadrilatero');
+assert.deepEqual(drawCalls[1], ['quad', 0, 4], 'La palma ferma usa un solo quadrilatero per passata');
+assert.deepEqual(drawCalls.slice(0, 2), drawCalls.slice(2), 'Le ombre usano gli stessi vertici delle chiome');
 assert(clickPalm(400, 423));
 assert.equal(palm.rustle, reaction, 'Un secondo clic non riavvia la raffica');
 
 assert(clickPalm(627, 389), 'La zona delle fronde segue la palma specchiata');
 assert(other.rustle);
-assert(!clickPalm(652, 462), 'L’ombra della palma specchiata non risponde al clic');
+assert(findPalmAt(628, 449, true)?.palm === other, 'Anche l’ombra segue la palma specchiata');
 
 const still = frame(1251);
 assert.deepEqual(still[1].slice(0, 3), ['crown', 0, 0], 'Le fronde tornano ferme');
@@ -80,7 +82,7 @@ assert.equal(other.rustle, null);
 const crown = [9, -84];
 const gust = [13, -2];
 assert.deepEqual(Array.from(palmBend(0, 0, gust, crown)), [0, -0], 'Radice ancorata');
-assert.equal(Math.hypot(...palmBend(17, 25, gust, crown)), 0, 'Ombra al suolo immobile');
+assert.equal(Math.hypot(...palmBend(17, 25, gust, crown)), 0, 'I punti sotto la radice non piegano il tronco');
 for (const [x, y] of [[3, -102], [1, -56], [51, -22], [-37, -30]]) {
   const displacement = palmBend(x, y, gust, crown);
   assert(displacement[0] > 8, 'Anche il centro e le fronde più basse assecondano la raffica');

@@ -145,7 +145,7 @@ const paddle = vm.runInContext(`
   const surge = BeachSurge.at(0.22, 85, 100, W, H);
   currentDepth = surge.crest;
   kayaks[0] = makeKayak();
-  stepKayaks(0.08, surge);
+  for (let frame = 0; frame < 12; frame++) stepKayaks(1 / 30, surge);
   ({ plain, quicker, displaced: kayaks[0], clicked, missed });
 `, sandbox);
 assert(paddle.clicked && !paddle.missed);

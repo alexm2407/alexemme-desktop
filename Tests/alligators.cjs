@@ -102,19 +102,22 @@ for (let frame = 0; frame < 250; frame++) {
 assert(interrupted, 'La simulazione ha sovrapposto inseguimento e allarme.');
 
 const flooded = fixture();
-let waveActor, carriedAshore = false, faded = false, replaced = false;
-for (let frame = 0; frame < 650; frame++) {
+let waveActor, carriedAshore = false, returnedAlive = false;
+for (let frame = 0; frame < 800; frame++) {
   const progress = (frame - 53) / 300;
   const storm = BeachSurge.at(progress, 85, 100, width, height);
   const { reptiles } = flooded.draw(storm, false);
   waveActor ||= reptiles.find(actor => actor.state === 'wave');
   if (waveActor) {
     carriedAshore ||= waveActor.drift?.landed && terrain(waveActor.x, waveActor.y) > 0;
-    faded ||= carriedAshore && waveActor.opacity < 0.7;
-    replaced ||= faded && reptiles.some(actor => actor !== waveActor && actor.inWater && actor.opacity > 0.4);
+    if (carriedAshore) {
+      assert(reptiles.includes(waveActor) && waveActor.opacity > 0.4, 'L’alligatore resta visibile dopo l’approdo.');
+      returnedAlive ||= !waveActor.drift && waveActor.inWater && terrain(waveActor.x, waveActor.y) <= -11;
+      if (returnedAlive) break;
+    }
   }
 }
-assert(waveActor && carriedAshore && faded && replaced,
-  `L’alligatore in acqua viene portato a riva e sostituito dopo la dissolvenza (${[Boolean(waveActor), carriedAshore, faded, replaced]}).`);
+assert(waveActor && carriedAshore && returnedAlive,
+  `Lo stesso alligatore approda con l’onda e torna vivo in acqua (${[Boolean(waveActor), carriedAshore, returnedAlive]}).`);
 
 console.log('Alligatori: ingresso in scena, caccia senza contatto, fuga, ritorno in acqua, immersione, ricambio e clic verificati.');

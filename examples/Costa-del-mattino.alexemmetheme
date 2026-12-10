@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "name": "Costa del mattino",
+  "settings": {
+    "daylightMode": 2,
+    "waterPalette": 1,
+    "sandPalette": 1,
+    "warp": 59,
+    "foam": 78,
+    "lighthouse": 1,
+    "alligators": 1
+  }
+}

@@ -21,7 +21,7 @@
       if (recentStructured.length >= 8) recentStructured.shift();
       recentStructured.push({point, at: performance.now()});
     }
-    click(point.x, point.y);
+    click(point.x, point.y, point.sequence);
   }
 
   function rawClick(point) {

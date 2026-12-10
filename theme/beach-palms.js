@@ -16,6 +16,9 @@ const palmRustleDuration = 1.15;
 const palmBendRadius = 45;
 const palmBendAngle = .002;
 const palmStill = [0, 0];
+const palmShadowScaleX = .85;
+const palmShadowScaleY = .50;
+const palmShadowSkew = .08;
 const beachPalmImages = BEACH_PALM_STYLES.map(style => {
   const image = new Image();
   image.src = window.alexemmePalmURLs?.[style.file] ?? 'assets/' + style.file;
@@ -27,6 +30,7 @@ precision highp float;
 uniform vec2 uRes;
 uniform vec4 uPalm;
 uniform float uPalmMirror;
+uniform float uPalmShadow;
 uniform float uTime;
 uniform vec4 uPalmRustle;
 out vec2 palmUV;
@@ -36,7 +40,7 @@ void main() {
   vec2 corner;
   bool bending = any(notEqual(uPalmRustle.xy, vec2(0.0)));
   if (bending) {
-    // The grid has a row exactly at the root, keeping the trunk base and shadow fixed.
+    // The grid has a row exactly at the root, keeping both passes rooted in the same position.
     const ivec2 triangle[6] = ivec2[6](
       ivec2(0, 0), ivec2(1, 0), ivec2(0, 1),
       ivec2(0, 1), ivec2(1, 0), ivec2(1, 1));
@@ -60,6 +64,9 @@ void main() {
   local.x *= uPalmMirror;
   float a = sin(uTime * .65 + uPalm.w * 2.0) * .008;
   local = mat2(cos(a), sin(a), -sin(a), cos(a)) * local;
+  if (uPalmShadow > 0.5) {
+    local = vec2(local.x * ${palmShadowScaleX}, local.x * ${palmShadowSkew} - local.y * ${palmShadowScaleY});
+  }
   vec2 p = uPalm.xy + local * uPalm.z;
   gl_Position = vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
   palmUV = corner;
@@ -67,6 +74,7 @@ void main() {
 const BEACH_PALM_FS = `
 uniform sampler2D uPalmAtlas;
 uniform float uPalmOpacity;
+uniform float uPalmShadow;
 uniform vec4 uPalm;
 in vec2 palmUV;
 void main() {
@@ -75,8 +83,13 @@ void main() {
   vec2 sampleUV = clamp(palmUV, inset, vec2(1.0) - inset);
   vec4 tree = texture(uPalmAtlas, vec2((sampleUV.x + uPalm.w) / ${BEACH_PALM_STYLES.length}.0, sampleUV.y));
   if (tree.a < .002) discard;
-  float alpha = tree.a * uPalmOpacity;
-  o = vec4(tree.rgb * uDecorLight * uBrightness * alpha, alpha);
+  if (uPalmShadow > 0.5) {
+    float alpha = tree.a * uPalmOpacity * .28;
+    o = vec4(vec3(.11, .26, .23) * uDecorLight * uBrightness * alpha, alpha);
+  } else {
+    float alpha = tree.a * uPalmOpacity;
+    o = vec4(tree.rgb * uDecorLight * uBrightness * alpha, alpha);
+  }
 }`;
 
 function makeMaldivesPalmAtlas() {
@@ -92,18 +105,7 @@ function makeMaldivesPalmAtlas() {
     const image = beachPalmImages[variant], style = BEACH_PALM_STYLES[variant];
     const width = style.width || 168, height = style.height || 156;
     const footX = style.foot[0] * width, footY = style.foot[1] * height;
-    // 每种轮廓分别投影；树根位置不随素材的透明留白变化。
-    const shadow = document.createElement('canvas');shadow.width = 448;shadow.height = 512;
-    const shadowCtx = shadow.getContext('2d');shadowCtx.scale(2, 2);
-    shadowCtx.translate(112, 162);shadowCtx.transform(.85, .08, 0, -.50, 0, 0);
-    shadowCtx.drawImage(image, -footX, -footY, width, height);
-    shadowCtx.setTransform(1, 0, 0, 1, 0, 0);shadowCtx.globalCompositeOperation = 'source-in';
-    shadowCtx.fillStyle = '#3c6257';shadowCtx.fillRect(0, 0, shadow.width, shadow.height);
     ctx.save();ctx.translate(variant * palmTileWidth, 0);
-    ctx.save();ctx.globalAlpha = .20;ctx.filter = 'blur(1.2px)';
-    ctx.drawImage(shadow, palmAnchorX - 112, palmAnchorY - 162, 224, 256);ctx.restore();
-    ctx.save();ctx.globalAlpha = .17;ctx.fillStyle = '#516051';
-    ctx.beginPath();ctx.ellipse(palmAnchorX, palmAnchorY, 4.4, 1.6, 0, 0, Math.PI * 2);ctx.fill();ctx.restore();
     ctx.save();ctx.translate(palmAnchorX, palmAnchorY);ctx.filter = 'saturate(.94) brightness(.98)';
     ctx.drawImage(image, -footX, -footY, width, height);ctx.restore();ctx.restore();
 
@@ -198,13 +200,17 @@ function palmHit(mask, x, y, tolerance) {
   return false;
 }
 
-function findPalmAt(x, y) {
+function findPalmAt(x, y, shadowOnly = false) {
   const scene = beachPalmsScene;
   if (!scene?.hitMasks || !P.palms || !Number.isFinite(x) || !Number.isFinite(y)) return null;
   for (let i = scene.palms.length - 1; i >= 0; i--) {
     const palm = scene.palms[i];
     if (palm.retiring || palm.opacity < .1) continue;
-    const dx = (x - palm.x) / palm.scale, dy = (y - palm.y) / palm.scale;
+    let dx = (x - palm.x) / palm.scale, dy = (y - palm.y) / palm.scale;
+    if (shadowOnly) {
+      dx /= palmShadowScaleX;
+      dy = (dx * palmShadowSkew - dy) / palmShadowScaleY;
+    }
     if (Math.abs(dx) > palmTileWidth / 2 + 32 || dy < -palmAnchorY - 12 || dy > 12) continue;
     const angle = Math.sin(scene.previous / 1000 * .65 + palm.variant * 2) * .008;
     const c = Math.cos(angle), s = Math.sin(angle);
@@ -219,6 +225,7 @@ function findPalmAt(x, y) {
 function rustlePalm(hit) {
   if (!hit) return false;
   const {palm, localX} = hit;
+  if (!beachPalmsScene?.palms.includes(palm) || palm.retiring || palm.opacity < .1) return false;
   if (!palm.rustle) {
     const crownX = BEACH_PALM_STYLES[palm.variant].crown[0];
     palm.rustle = {start: beachPalmsScene.previous, direction: localX > crownX ? -1 : 1};
@@ -227,7 +234,7 @@ function rustlePalm(hit) {
 }
 
 function clickPalm(x, y) {
-  return rustlePalm(findPalmAt(x, y));
+  return rustlePalm(findPalmAt(x, y) || findPalmAt(x, y, true));
 }
 
 function beachPalmClear(x, y, radius) {
@@ -312,14 +319,21 @@ function drawMaldivesPalms(now, pass, configurePass, surge = null, context) {
     updatePalmWave(palm, surge, depth, dt);
     const target = palm.retiring ? 0 : onSand;
     palm.opacity += (target - palm.opacity) * (1 - Math.exp(-dt * 4));
-    if (palm.opacity < .003) continue;
-    gl.uniform4f(pass.U.uPalm, palm.x, palm.y, palm.scale, palm.variant);gl.uniform1f(pass.U.uPalmOpacity, palm.opacity);
-    gl.uniform1f(pass.U.uPalmMirror, palm.mirror);
-    const wind = palmWind(palm, now);
-    palm.lastWind = wind;
-    gl.uniform4f(pass.U.uPalmRustle, wind[0], wind[1], style.crown[0], style.crown[1]);
-    if (wind === palmStill) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    else gl.drawArrays(gl.TRIANGLES, 0, palmMeshColumns * palmMeshRows * 6);
+    if (palm.opacity >= .003) palm.lastWind = palmWind(palm, now);
+  }
+  // Project the same deformed vertices first, beneath every tree body.
+  for (const shadow of [1, 0]) {
+    gl.uniform1f(pass.U.uPalmShadow, shadow);
+    for (const palm of scene.palms) {
+      if (palm.opacity < .003) continue;
+      const style = BEACH_PALM_STYLES[palm.variant], wind = palm.lastWind;
+      gl.uniform4f(pass.U.uPalm, palm.x, palm.y, palm.scale, palm.variant);
+      gl.uniform1f(pass.U.uPalmOpacity, palm.opacity);
+      gl.uniform1f(pass.U.uPalmMirror, palm.mirror);
+      gl.uniform4f(pass.U.uPalmRustle, wind[0], wind[1], style.crown[0], style.crown[1]);
+      if (wind === palmStill) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      else gl.drawArrays(gl.TRIANGLES, 0, palmMeshColumns * palmMeshRows * 6);
+    }
   }
   scene.palms = scene.palms.filter(p => !p.retiring || p.opacity > .003);
   gl.disable(gl.BLEND);

@@ -81,6 +81,11 @@ struct ThemeParameter: Decodable, Identifiable {
     }
 }
 
+struct WallpaperChoice: Identifiable {
+    let id: String
+    let name: String
+}
+
 @MainActor
 final class SettingsStore: ObservableObject {
     static let generalID = "Generale"
@@ -90,6 +95,8 @@ final class SettingsStore: ObservableObject {
     private let defaults: UserDefaults
     private let parameters: [String: ThemeParameter]
     private let initialValues: [String: Double]
+    private var activePresetID: String?
+    private var presetDefaults: [String: Double]?
 
     let manifest: ThemeManifest
     let brightness = ThemeParameter(key: "brightness", label: "Luminosità", initial: 100,
@@ -98,9 +105,10 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var finderEnabled: Bool
     @Published private(set) var automaticPause: Bool
     @Published var finderStatus = ""
-    @Published var wallpaperName: String?
+    @Published var wallpaperChoices: [WallpaperChoice] = []
+    @Published var wallpaperID = ""
     var onWallpaperImport: (() -> Void)?
-    var onWallpaperReset: (() -> Void)?
+    var onWallpaperSelect: ((String) -> Void)?
     @Published var selectedSection: String? = SettingsStore.generalID
     @Published var confirmReset = false
     var onValuesChange: (([String: Double], Bool) -> Void)?
@@ -185,10 +193,61 @@ final class SettingsStore: ObservableObject {
         onAutomaticPauseChange?(enabled)
     }
 
+    func selectPreset(_ preset: ImportedWallpaper?) {
+        let configuration = preset?.manifest.settings
+        let nextID = configuration?.isEmpty == false ? preset?.id : nil
+        guard nextID != activePresetID else { return }
+        let base = restoredValues(key: Self.preferenceKey, startingWith: initialValues)
+        activePresetID = nextID
+        if let nextID, let configuration {
+            var profile = initialValues
+            profile["seed"] = base["seed"]
+            for (key, value) in configuration {
+                if key == "seed", value.isFinite {
+                    profile[key] = max(1, min(9_999_999, value.rounded()))
+                } else if let parameter = parameters[key], !parameter.isTimerDuration {
+                    profile[key] = parameter.validated(value)
+                }
+            }
+            presetDefaults = profile
+            values = restoredValues(key: presetKey(nextID), startingWith: profile)
+            restoreTimerDurations(from: base)
+        } else {
+            presetDefaults = nil
+            values = base
+        }
+        onValuesChange?(rendererValues, false)
+    }
+
+    private func restoredValues(key: String, startingWith initial: [String: Double]) -> [String: Double] {
+        let stored = defaults.dictionary(forKey: key) ?? [:]
+        var result = initial
+        for (name, value) in stored {
+            guard let numeric = (value as? NSNumber)?.doubleValue, numeric.isFinite else { continue }
+            if name == "seed" {
+                result[name] = max(1, min(9_999_999, numeric.rounded()))
+            } else if let parameter = parameters[name] {
+                result[name] = parameter.validated(numeric)
+            }
+        }
+        return result
+    }
+
+    private func restoreTimerDurations(from base: [String: Double]) {
+        for parameter in parameters.values where parameter.isTimerDuration {
+            values[parameter.key] = base[parameter.key]
+        }
+    }
+
+    private func presetKey(_ id: String) -> String {
+        "theme.imported." + id + ".preferences"
+    }
+
     func resetAppearance() {
-        let seed = values["seed"]
-        values = initialValues
-        values["seed"] = seed
+        let prior = values
+        values = presetDefaults ?? initialValues
+        values["seed"] = prior["seed"]
+        if activePresetID != nil { restoreTimerDurations(from: prior) }
         saveTheme(reset: true)
     }
 
@@ -200,7 +259,16 @@ final class SettingsStore: ObservableObject {
     }
 
     private func saveTheme(reset: Bool) {
-        defaults.set(values, forKey: Self.preferenceKey)
+        if let activePresetID {
+            defaults.set(values, forKey: presetKey(activePresetID))
+            var base = defaults.dictionary(forKey: Self.preferenceKey) ?? [:]
+            for parameter in parameters.values where parameter.isTimerDuration {
+                base[parameter.key] = values[parameter.key]
+            }
+            defaults.set(base, forKey: Self.preferenceKey)
+        } else {
+            defaults.set(values, forKey: Self.preferenceKey)
+        }
         onValuesChange?(rendererValues, reset)
     }
 }
@@ -260,14 +328,19 @@ struct DesktopSettingsView: View {
     private var general: some View {
         VStack(alignment: .leading, spacing: 18) {
             controls(for: [settings.brightness])
-            GroupBox("Sfondo") {
+            GroupBox("Temi e sfondi") {
                 HStack {
-                    Text(settings.wallpaperName ?? settings.manifest.title)
-                    Spacer()
-                    if settings.wallpaperName != nil {
-                        Button("Ripristina AlexEmme Beach") { settings.onWallpaperReset?() }
+                    Picker("Tema attivo", selection: Binding(
+                        get: { settings.wallpaperID },
+                        set: { settings.onWallpaperSelect?($0) }
+                    )) {
+                        Text(settings.manifest.title).tag("")
+                        ForEach(settings.wallpaperChoices) { choice in
+                            Text(choice.name).tag(choice.id)
+                        }
                     }
-                    Button("Importa sfondo…") { settings.onWallpaperImport?() }
+                    Spacer()
+                    Button("Importa temi o sfondi…") { settings.onWallpaperImport?() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)

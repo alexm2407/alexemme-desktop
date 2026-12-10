@@ -41,4 +41,12 @@ for (const rects of [[], remote]) {
   assert(demonstration[2] > 45, 'L’arcipelago demo mantiene il mare aperto');
 }
 
-console.log('Isole: icone distanti e vicine, canale, spostamento e arcipelago dimostrativo verificati.');
+const calendar = {x: 8, y: 41, width: 180, height: 180, widget: true};
+const weather = {...calendar, x: 188};
+const coastWithWidgets = coastAt([...remote, calendar, weather], true,
+  [[calendar.x + 5, calendar.y + 8], [weather.x + 170, weather.y + 170], [494, 432], [735, 560]]);
+assert(coastWithWidgets.slice(0, 3).every(depth => depth < -30),
+  'Anche i bordi di Calendario e Meteo poggiano su terra insieme all’icona.');
+assert(coastWithWidgets[3] > 45, 'I widget non devono sommergere il canale.');
+
+console.log('Isole: icone, widget, canale, spostamento e arcipelago dimostrativo verificati.');

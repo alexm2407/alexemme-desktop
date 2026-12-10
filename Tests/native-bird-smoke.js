@@ -59,22 +59,24 @@ const pelicanClicks = [];
 const gullClicks = [];
 const palmClicks = [];
 let sceneryClicks = 0;
-const originalClickBird = scenery.clickBird;
-const originalClickGull = clickGull;
-const originalClickPalm = clickPalm;
+const originalBirdAction = scenery.birdActionAt;
+const originalGullAction = gullActionAt;
+const originalPalmTarget = findPalmAt;
+const originalRustlePalm = rustlePalm;
 const originalClickScenery = scenery.ripple;
-scenery.clickBird = (x, y, settings) => {
-  const result = originalClickBird(x, y, settings);
-  pelicanClicks.push(result);
-  return result;
+const recordAction = (actionAt, results) => (...arguments_) => {
+  const action = actionAt(...arguments_);
+  if (!action) return null;
+  return () => {
+    const result = action();
+    results.push(result);
+    return result;
+  };
 };
-clickGull = (x, y) => {
-  const result = originalClickGull(x, y);
-  gullClicks.push(result);
-  return result;
-};
-clickPalm = (x, y) => {
-  const result = originalClickPalm(x, y);
+scenery.birdActionAt = recordAction(originalBirdAction, pelicanClicks);
+gullActionAt = recordAction(originalGullAction, gullClicks);
+rustlePalm = hit => {
+  const result = originalRustlePalm(hit);
   palmClicks.push(result);
   return result;
 };
@@ -191,9 +193,10 @@ try {
     for (const [dx, dy] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) {
       const x = palm.x + style.crown[0] * palm.scale * palm.mirror + dx;
       const y = palm.y + style.crown[1] * palm.scale + dy;
-      if (worldClear(x, y, 4) && originalClickPalm(x, y)) {
+      const hit = originalPalmTarget(x, y);
+      if (worldClear(x, y, 4) && hit) {
         crown = { x, y };
-        clickedPalm = beachPalmsScene.palms.find(item => item.rustle);
+        clickedPalm = hit.palm;
         break;
       }
     }
@@ -240,8 +243,8 @@ try {
 } finally {
   context.scale = originalScale;
   context.stroke = originalStroke;
-  scenery.clickBird = originalClickBird;
-  clickGull = originalClickGull;
-  clickPalm = originalClickPalm;
+  scenery.birdActionAt = originalBirdAction;
+  gullActionAt = originalGullAction;
+  rustlePalm = originalRustlePalm;
   scenery.ripple = originalClickScenery;
 }

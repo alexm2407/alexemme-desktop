@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const context = vm.createContext({ W: 800, H: 600, vnoise: () => 0.5 });
 const filename = path.join(__dirname, '../theme/beach-animals.js');
 vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename });
-const { birds, clickGull, stepBirds } = vm.runInContext('({ birds, clickGull, stepBirds })', context);
+const { birds, clickGull, gullActionAt, stepBirds } = vm.runInContext('({ birds, clickGull, gullActionAt, stepBirds })', context);
 
 function gull(x, y, overrides = {}) {
   return { x, y, h: 0, v: 42, mode: 0, modeT: 10, ph: 0, flap: false, flapT: 10, wander: 0, ...overrides };
@@ -18,7 +18,11 @@ const leading = gull(200, 190);
 const other = gull(206, 190);
 birds.push(leading, other);
 
-assert(!clickGull(234, 245), 'L’ombra del gabbiano non intercetta il clic');
+assert.equal(gullActionAt(234, 245), null, 'L’ombra non è confusa con il corpo');
+const shadowClick = gullActionAt(234, 245, true);
+assert(shadowClick && !leading.startle, 'Il riconoscimento del bersaglio lascia l’animazione ferma');
+assert(shadowClick() && leading.startle && !other.startle, 'Il clic sull’ombra muove il gabbiano corrispondente');
+leading.startle = null;
 assert(!clickGull(215, 205), 'Lo spazio diagonale esterno alle ali resta libero');
 assert(clickGull(200, 186), 'Il clic raggiunge il gabbiano più vicino');
 assert(leading.startle && !other.startle, 'Reagisce un solo gabbiano');

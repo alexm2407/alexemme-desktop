@@ -241,13 +241,15 @@ private final class FinderDesktop: @unchecked Sendable {
 final class DesktopInput {
     var onIcons: (([CGRect]) -> Void)?
     var onPointer: ((CGPoint, Bool, Bool) -> Void)?
-    var onClick: ((CGPoint) -> Void)?
+    var onPress: ((CGPoint, Int) -> Void)?
+    var onClick: ((CGPoint, Int) -> Void)?
     var onStatus: ((String) -> Void)?
 
     private struct Press {
         let point: CGPoint
         let time: TimeInterval
         let startedOnIcon: Bool
+        let sequence: Int
         var dragged = false
     }
 
@@ -274,6 +276,7 @@ final class DesktopInput {
     private var pulseInterval: TimeInterval = 0
     private var mouseMonitor: Any?
     private var press: Press?
+    private var pressSequence = 0
     private var lastHover: CGPoint?
     private var lastProbePoint: CGPoint?
     private var lastProbeTime: TimeInterval = -.infinity
@@ -495,8 +498,13 @@ final class DesktopInput {
             leave()
             guard geometryIsCurrent, event.modifierFlags.intersection(extraModifiers).isEmpty,
                   desktopExposed(at: point, fresh: true) else { return }
-            press = Press(point: point, time: event.timestamp, startedOnIcon: insideIcon(point))
-            if press?.startedOnIcon == false { onPointer?(point, true, true) }
+            pressSequence = (pressSequence + 1) % 1_000_000_000
+            let onIcon = insideIcon(point)
+            press = Press(point: point, time: event.timestamp, startedOnIcon: onIcon, sequence: pressSequence)
+            if !onIcon {
+                onPress?(point, pressSequence)
+                onPointer?(point, true, true)
+            }
         case .leftMouseDragged:
             if let started = press, !Self.isWithinClickSlop(started.point, point) {
                 press?.dragged = true
@@ -517,7 +525,7 @@ final class DesktopInput {
                 return
             }
             onPointer?(point, true, false)
-            onClick?(point)
+            onClick?(point, started.sequence)
         default:
             break
         }

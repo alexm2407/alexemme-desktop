@@ -27,7 +27,17 @@ struct WallpaperCoverageTests {
         expect(!WallpaperCoverage.isCovered(workArea, by: [left]), "Una finestra a metà lascia visibile la scrivania")
         expect(WallpaperCoverage.workArea(display: display, screen: screen, visible: .zero) == display,
                "Ripiego sulla geometria del monitor")
-        print("Superate 12 verifiche sulla copertura dei monitor.")
+        let iconLayer = CGWindowLevelForKey(.desktopIconWindow)
+        let widget = CGRect(x: 8, y: 41, width: 180, height: 180)
+        expect(WallpaperCoverage.isDesktopWidget(rect: widget, layer: iconLayer + 2, iconLayer: iconLayer,
+                                                  ownerID: "com.apple.notificationcenterui"), "Widget del Centro Notifiche")
+        expect(!WallpaperCoverage.isDesktopWidget(rect: widget, layer: 0, iconLayer: iconLayer,
+                                                   ownerID: "com.apple.notificationcenterui"), "Pannello ordinario")
+        expect(!WallpaperCoverage.isDesktopWidget(rect: widget, layer: iconLayer + 2, iconLayer: iconLayer,
+                                                   ownerID: "com.apple.finder"), "Finestra estranea ai widget")
+        expect(!WallpaperCoverage.isDesktopWidget(rect: display, layer: iconLayer + 2, iconLayer: iconLayer,
+                                                   ownerID: "com.apple.notificationcenterui"), "Pannello grande come lo schermo")
+        print("Verificate la copertura dei monitor e la geometria dei widget della Scrivania.")
     }
 
     private static func expect(_ test: Bool, _ label: String) {

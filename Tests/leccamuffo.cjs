@@ -132,7 +132,7 @@ for (let step = 0; step < 22; step++) {
 assert(pair.some(rabbit => withoutClick.every(other => Math.hypot(rabbit.x - other.x, rabbit.y - other.y) > 5)),
   'Il clic spaventa il coniglio e cambia la sua traiettoria');
 
-const shore = { ...flat, terrain: (_x, y) => Math.min(y - 235, 423 - y) };
+const shore = { ...flat, terrain: (_x, y) => Math.min(y - 250, 374 - y) };
 const waveOptions = { ...settings, tsunamiIntensity: 100 };
 const disaster = simulation(shore, waveOptions);
 for (let step = 0; step < 50; step++) disaster.draw();
@@ -155,6 +155,18 @@ assert(ranInland && caught && emptied, 'Prima scappano e poi scompaiono se travo
 let recovered;
 for (let step = 0; step < 210; step++) recovered = disaster.draw();
 assert.equal(recovered.length, 2, 'La colonia riparte dopo il ritiro dell’onda');
+
+const hinterland = { ...flat, terrain: (_x, y) => {
+  const depth = Math.min(y - 235, 423 - y);
+  return depth > 38 ? depth + 42 : depth;
+} };
+const reachingSafety = simulation(hinterland, waveOptions);
+for (let frame = 0; frame < 60; frame++) reachingSafety.draw();
+for (let frame = 1; frame < 306; frame++) {
+  const rabbits = reachingSafety.draw({ surge: frame / 306 });
+  assert.equal(rabbits.length, 2, 'I due conigli sopravvivono se raggiungono il terreno interno');
+  assert(rabbits.every(rabbit => Math.abs(rabbit.sink) < 0.001), 'L’onda superficiale non trascina chi ha trovato riparo');
+}
 
 const smallIsland = { ...flat, exclusions: [], terrain: (x, y) => 65 - Math.hypot(x - 560, y - 350) };
 const smallColony = simulation(smallIsland);

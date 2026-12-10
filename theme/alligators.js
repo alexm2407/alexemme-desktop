@@ -248,14 +248,18 @@
         actor.x = actor.drift.x;
         actor.y = actor.drift.y;
         actor.angle = actor.drift.heading;
-        actor.opacity = actor.drift.opacity;
-        actor.inWater = !actor.drift.landed;
-        return !actor.drift.done;
+        actor.opacity = Math.min(1, actor.opacity + delta * 1.4);
+        actor.inWater = terrain(actor.x, actor.y) < 0;
+        if (actor.drift.done) {
+          actor.drift = null;
+          setState(actor, 'patrol', time);
+        }
+        return true;
       }
       const elevation = terrain(actor.x, actor.y);
       actor.inWater = elevation < 0;
       if (actor.inWater && surge && actor.opacity > 0 && time >= (actor.nextCapture ?? 0)) {
-        const drift = window.BeachSurge?.capture?.(surge, actor.x, actor.y, terrain, safe);
+        const drift = window.BeachSurge?.capture?.(surge, actor.x, actor.y, terrain, safe, -11);
         actor.nextCapture = time + 0.12;
         if (drift) {
           retreat(actor, time);

@@ -28,7 +28,7 @@ gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, col
 check(gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE,
   'Il buffer di prova per le palme non è completo.');
 
-function drawPalm(variant, windX) {
+function drawPalm(variant, windX, shadow = false) {
   const {p, U} = palmPass;
   gl.useProgram(p);
   gl.bindVertexArray(vao);
@@ -44,6 +44,7 @@ function drawPalm(variant, windX) {
   gl.uniform1f(U.uBrightness, 1);
   gl.uniform3f(U.uDecorLight, 1, 1, 1);
   gl.uniform1f(U.uPalmOpacity, 1);
+  gl.uniform1f(U.uPalmShadow, Number(shadow));
   gl.uniform4f(U.uPalm, rootX, rootY, 1, variant);
   gl.uniform4f(U.uPalmRustle, windX, 0, ...BEACH_PALM_STYLES[variant].crown);
   if (windX === 0) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -54,11 +55,11 @@ function drawPalm(variant, windX) {
   return (x, y) => pixels[((size - 1 - y) * size + x) * 4 + 3];
 }
 
-function centerOf(opaque, firstRow, lastRow) {
+function centerOf(opaque, firstRow, lastRow, minimumAlpha = 128) {
   let total = 0, weightedX = 0;
   for (let y = firstRow; y < lastRow; y++) {
     for (let x = 70; x < 290; x++) {
-      if (opaque(x, y) < 128) continue;
+      if (opaque(x, y) < minimumAlpha) continue;
       total++;
       weightedX += x;
     }
@@ -89,7 +90,12 @@ try {
     const rootAfter = centerOf(moved, rootY - 4, rootY + 1);
     check(rootBefore.total > 0 && Math.abs(rootBefore.x - rootAfter.x) < 1,
       `Stile ${variant}: la radice si è spostata.`);
-    measured.push({ variante: variant, frondeAlte: dxUp, frondeBasse: dxLow });
+    const shadowBefore = centerOf(drawPalm(variant, 0, true), rootY + 18, rootY + 85, 30);
+    const shadowAfter = centerOf(drawPalm(variant, 12, true), rootY + 18, rootY + 85, 30);
+    const shadowDelta = (shadowAfter.x - shadowBefore.x) * direction;
+    check(shadowBefore.total > 50 && shadowDelta > 4,
+      `Stile ${variant}: anche l’ombra delle fronde deve muoversi sulla sabbia (${shadowDelta}).`);
+    measured.push({ variante: variant, frondeAlte: dxUp, frondeBasse: dxLow, ombra: shadowDelta });
   }
 } finally {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);

@@ -13,6 +13,7 @@ final class WallpaperHost: NSObject {
     private var activePointerDisplay: CGDirectDisplayID?
     private var settings: [String: Double] = [:]
     private var desktopIcons: [CGRect] = []
+    private var desktopWidgets: [CGRect] = []
     private var blocker: WKContentRuleList?
     private var startup: Task<Void, Never>?
     private var coverageTimer: Timer?
@@ -86,8 +87,9 @@ final class WallpaperHost: NSObject {
 
     func setImportedWallpaper(_ wallpaper: ImportedWallpaper?) {
         guard wallpaper?.id != importedWallpaper?.id else { return }
+        let needsNewDocument = wallpaper?.media != nil || importedWallpaper?.media != nil
         importedWallpaper = wallpaper
-        guard isRunning else { return }
+        guard isRunning, needsNewDocument else { return }
         // Recreate the document so an imported image never starts the WebGL renderer.
         for surface in surfaces.values { surface.close() }
         surfaces.removeAll()
@@ -142,11 +144,18 @@ final class WallpaperHost: NSObject {
         }
     }
 
-    func click(atQuartzPoint point: CGPoint) {
+    func prepareClick(atQuartzPoint point: CGPoint, sequence: Int) {
         guard let surface = surface(atQuartzPoint: point), !surface.paused else { return }
         let local = surface.themePoint(from: point)
-        guard !surface.icons.contains(where: { $0.contains(local) }) else { return }
-        surface.sendClick(local)
+        guard !surface.blocksInteraction(at: local) else { return }
+        surface.sendPress(local, sequence: sequence)
+    }
+
+    func click(atQuartzPoint point: CGPoint, sequence: Int) {
+        guard let surface = surface(atQuartzPoint: point), !surface.paused else { return }
+        let local = surface.themePoint(from: point)
+        guard !surface.blocksInteraction(at: local) else { return }
+        surface.sendClick(local, sequence: sequence)
     }
 
     func performTimerAction(_ action: String) {
@@ -178,8 +187,13 @@ final class WallpaperHost: NSObject {
     }
 
     private func updateIcons(on surface: WallpaperSurface) {
+        surface.updateIcons(localRects(desktopIcons, on: surface))
+        surface.updateWidgets(localRects(desktopWidgets, on: surface))
+    }
+
+    private func localRects(_ rectangles: [CGRect], on surface: WallpaperSurface) -> [CGRect] {
         let display = CGDisplayBounds(surface.displayID)
-        let local = desktopIcons.compactMap { rect -> CGRect? in
+        return rectangles.compactMap { rect -> CGRect? in
             let part = rect.intersection(display)
             guard !part.isNull, !part.isEmpty else { return nil }
             let topLeft = surface.themePoint(from: part.origin)
@@ -189,7 +203,6 @@ final class WallpaperHost: NSObject {
                 width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y
             )
         }
-        surface.updateIcons(local)
     }
 
     private func surface(atQuartzPoint point: CGPoint) -> WallpaperSurface? {
@@ -294,7 +307,7 @@ final class WallpaperHost: NSObject {
             }
             let surface = WallpaperSurface(
                 displayID: id, screen: screen, themeFolder: themeFolder, blocker: blocker,
-                defaults: defaults, palmURLs: importedWallpaper == nil ? palmURLs : "{}",
+                defaults: defaults, palmURLs: importedWallpaper?.media == nil ? palmURLs : "{}",
                 importedWallpaper: importedWallpaper, reducedPower: reducesRenderingPower
             )
             surface.onReadyChange = { [weak self] in self?.publishVisibility() }
@@ -320,11 +333,15 @@ final class WallpaperHost: NSObject {
             return
         }
         let forcedPause = isManuallyPaused || isSystemPaused
-        let shouldWatch = autoPause && !forcedPause
-        let windows = shouldWatch ? WallpaperCoverage.visibleWindows() : []
+        let observingDesktop = !forcedPause
+        let snapshot = observingDesktop ? WallpaperCoverage.desktopSnapshot() : .init()
+        if observingDesktop, snapshot.widgets != desktopWidgets {
+            desktopWidgets = snapshot.widgets
+            for surface in surfaces.values { updateIcons(on: surface) }
+        }
         var hasCoveredDisplay = false
         for surface in surfaces.values {
-            let covered = shouldWatch && WallpaperCoverage.isCovered(surface.coverageBounds, by: windows)
+            let covered = autoPause && observingDesktop && WallpaperCoverage.isCovered(surface.coverageBounds, by: snapshot.windows)
             hasCoveredDisplay = hasCoveredDisplay || covered
             surface.setPaused(forcedPause || covered)
         }
@@ -334,7 +351,7 @@ final class WallpaperHost: NSObject {
         publishVisibility()
         // Show Desktop can uncover a display without activating a different application.
         let interval: TimeInterval = hasCoveredDisplay ? 0.4 : 2
-        if shouldWatch, coverageTimer?.timeInterval != interval {
+        if observingDesktop, coverageTimer?.timeInterval != interval {
             coverageTimer?.invalidate()
             let timer = Timer(
                 timeInterval: interval, target: self, selector: #selector(coverageTick(_:)),
@@ -343,7 +360,7 @@ final class WallpaperHost: NSObject {
             timer.tolerance = min(0.35, interval * 0.2)
             RunLoop.main.add(timer, forMode: .common)
             coverageTimer = timer
-        } else if !shouldWatch {
+        } else if !observingDesktop {
             coverageTimer?.invalidate()
             coverageTimer = nil
         }
@@ -373,17 +390,46 @@ private final class DesktopWallpaperWindow: NSWindow {
 
 /// Compares window bounds without capturing any screen content.
 enum WallpaperCoverage {
-    static func visibleWindows() -> [CGRect] {
-        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return [] }
-        return list.compactMap { info in
-            guard (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
-                  (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 >= 0.96,
+    struct DesktopSnapshot {
+        var windows: [CGRect] = []
+        var widgets: [CGRect] = []
+    }
+
+    static func desktopSnapshot() -> DesktopSnapshot {
+        guard let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+        else { return .init() }
+        let iconLevel = CGWindowLevelForKey(.desktopIconWindow)
+        var snapshot = DesktopSnapshot()
+        var owners: [pid_t: String] = [:]
+        for info in list {
+            guard let layer = (info[kCGWindowLayer as String] as? NSNumber)?.int32Value,
+                  layer == 0 || (iconLevel...iconLevel + 5).contains(layer),
                   let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
                   let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"], let height = bounds["Height"],
-                  width > 0, height > 0 else { return nil }
-            return CGRect(x: x, y: y, width: width, height: height)
+                  width > 0, height > 0 else { continue }
+            let rect = CGRect(x: x, y: y, width: width, height: height)
+            let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+            if layer == 0, alpha >= 0.96 {
+                snapshot.windows.append(rect)
+            } else if alpha > 0.1, layer >= iconLevel,
+                      let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value {
+                let owner = owners[pid] ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+                owners[pid] = owner
+                if isDesktopWidget(rect: rect, layer: layer, iconLayer: iconLevel, ownerID: owner) {
+                    snapshot.widgets.append(rect)
+                }
+            }
         }
+        snapshot.widgets.sort {
+            ($0.minX, $0.minY, $0.width, $0.height) < ($1.minX, $1.minY, $1.width, $1.height)
+        }
+        return snapshot
+    }
+
+    static func isDesktopWidget(rect: CGRect, layer: Int32, iconLayer: Int32, ownerID: String) -> Bool {
+        guard ownerID == "com.apple.notificationcenterui" else { return false }
+        return (iconLayer...iconLayer + 5).contains(layer)
+            && (45...720).contains(rect.width) && (45...720).contains(rect.height)
     }
 
     /// Converts the area between the menu bar and Dock into Quartz screen points.
@@ -446,6 +492,7 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     private var restartCount = 0
 
     private(set) var icons: [CGRect] = []
+    private var systemWidgets: [CGRect] = []
     private(set) var paused = true
     private(set) var isInitialized = false {
         didSet { if oldValue != isInitialized { onReadyChange?() } }
@@ -475,8 +522,8 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.userContentController.add(blocker)
-        if let importedWallpaper {
-            configuration.setURLSchemeHandler(WallpaperMediaHandler(importedWallpaper), forURLScheme: "alexemme-media")
+        if let media = importedWallpaper?.media {
+            configuration.setURLSchemeHandler(WallpaperMediaHandler(media), forURLScheme: "alexemme-media")
         }
         webView = WKWebView(frame: .zero, configuration: configuration)
         window = DesktopWallpaperWindow(
@@ -540,7 +587,17 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     func updateIcons(_ next: [CGRect]) {
         guard icons != next else { return }
         icons = next
-        dispatch("deskland:icons", iconPayload())
+        dispatch("deskland:icons", rectPayload(icons))
+    }
+
+    func updateWidgets(_ next: [CGRect]) {
+        guard systemWidgets != next else { return }
+        systemWidgets = next
+        dispatch("alexemme:widgets", rectPayload(next))
+    }
+
+    func blocksInteraction(at point: CGPoint) -> Bool {
+        icons.contains { $0.contains(point) } || systemWidgets.contains { $0.contains(point) }
     }
 
     func setReducedPower(_ value: Bool) {
@@ -584,8 +641,12 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
         }
     }
 
-    func sendClick(_ point: CGPoint) {
-        dispatch("deskland:click", ["x": point.x, "y": point.y, "button": 0])
+    func sendPress(_ point: CGPoint, sequence: Int) {
+        dispatch("alexemme:press", ["x": point.x, "y": point.y, "sequence": sequence])
+    }
+
+    func sendClick(_ point: CGPoint, sequence: Int) {
+        dispatch("deskland:click", ["x": point.x, "y": point.y, "button": 0, "sequence": sequence])
     }
 
     func sendTimerAction(_ action: String) {
@@ -607,8 +668,8 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
         }
     }
 
-    private func iconPayload() -> [[String: CGFloat]] {
-        icons.map { ["x": $0.minX, "y": $0.minY, "w": $0.width, "h": $0.height] }
+    private func rectPayload(_ rectangles: [CGRect]) -> [[String: CGFloat]] {
+        rectangles.map { ["x": $0.minX, "y": $0.minY, "w": $0.width, "h": $0.height] }
     }
 
     private func insets() -> [String: CGFloat] {
@@ -641,8 +702,8 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
         let savedLiteral = saved.flatMap { raw in
             try? JSONSerialization.data(withJSONObject: raw, options: [.fragmentsAllowed])
         }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
-        let media = importedWallpaper.flatMap {
-            try? JSONSerialization.data(withJSONObject: $0.rendererConfiguration, options: [.withoutEscapingSlashes])
+        let media = importedWallpaper?.rendererConfiguration.flatMap {
+            try? JSONSerialization.data(withJSONObject: $0, options: [.withoutEscapingSlashes])
         }.flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         let source = """
         window.alexemmeHost = true;
@@ -670,7 +731,8 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
         ready = true
         let events: [[String: Any]] = [
             ["name": "deskland:settings", "detail": settings],
-            ["name": "deskland:icons", "detail": iconPayload()],
+            ["name": "deskland:icons", "detail": rectPayload(icons)],
+            ["name": "alexemme:widgets", "detail": rectPayload(systemWidgets)],
             ["name": "alexemme:layout", "detail": insets()],
             ["name": "deskland:lowPower", "detail": ["enabled": reducedPower]],
             ["name": "deskland:pause", "detail": ["paused": paused]]
@@ -746,10 +808,10 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
 }
 
 private final class WallpaperMediaHandler: NSObject, WKURLSchemeHandler {
-    private let wallpaper: ImportedWallpaper
+    private let media: ImportedWallpaper.Media
 
-    init(_ wallpaper: ImportedWallpaper) {
-        self.wallpaper = wallpaper
+    init(_ media: ImportedWallpaper.Media) {
+        self.media = media
     }
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
@@ -762,10 +824,10 @@ private final class WallpaperMediaHandler: NSObject, WKURLSchemeHandler {
         let mimeType: String
         switch request.path {
         case "/image":
-            target = wallpaper.image
-            mimeType = wallpaper.mimeType
+            target = media.image
+            mimeType = media.mimeType
         case "/poster":
-            target = wallpaper.poster
+            target = media.poster
             mimeType = "image/png"
         default:
             task.didFailWithError(URLError(.unsupportedURL))

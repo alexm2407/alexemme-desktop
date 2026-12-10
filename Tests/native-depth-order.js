@@ -39,7 +39,11 @@ pen.translate = function (x, y) {
   operations.translate(align && !shadow ? point.x : x, align && !shadow ? point.y : y);
 };
 pen.scale = function (x, y) {
-  if (depth === 1) figures.at(-1).type = x === 0.53 && y === 0.53 ? 'pelican' : 'boat';
+  if (depth === 1) {
+    if (x === 0.53 && y === 0.53) figures.at(-1).type = 'pelican';
+    else if (x > 0.55 && x < 0.58 && y < 0.4) figures.at(-1).type = 'pelicanShadow';
+    else figures.at(-1).type = 'boat';
+  }
   operations.scale(x, y);
 };
 

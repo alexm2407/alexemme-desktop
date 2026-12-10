@@ -48,7 +48,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
             host = renderer
             let savedWallpaper = UserDefaults.standard.string(forKey: selectedWallpaperKey)
             selectedWallpaper = wallpaperLibrary.wallpapers().first { $0.id == savedWallpaper }
-            model.wallpaperName = selectedWallpaper?.manifest.name
+            model.selectPreset(selectedWallpaper)
             renderer.setImportedWallpaper(selectedWallpaper)
             updateWallpaperMenu()
             connect(model, renderer)
@@ -63,7 +63,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     private func connect(_ model: SettingsStore, _ renderer: WallpaperHost) {
         model.onWallpaperImport = { [weak self] in self?.importWallpaper() }
-        model.onWallpaperReset = { [weak self] in self?.applyWallpaper(nil) }
+        model.onWallpaperSelect = { [weak self] id in self?.selectWallpaper(id: id) }
         model.onValuesChange = { [weak renderer] values, reset in
             if reset {
                 renderer?.resetSettings(values)
@@ -81,7 +81,8 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         desktopInput.onPointer = { [weak renderer] point, inside, down in
             renderer?.pointer(atQuartzPoint: inside ? point : nil, down: down)
         }
-        desktopInput.onClick = { [weak renderer] point in renderer?.click(atQuartzPoint: point) }
+        desktopInput.onPress = { [weak renderer] point, sequence in renderer?.prepareClick(atQuartzPoint: point, sequence: sequence) }
+        desktopInput.onClick = { [weak renderer] point, sequence in renderer?.click(atQuartzPoint: point, sequence: sequence) }
         desktopInput.onStatus = { [weak model] status in model?.finderStatus = status }
         renderer.onTimerState = { [weak self] state in self?.showTimer(state) }
         renderer.onTimerSettings = { [weak self] in self?.openTimerSettings() }
@@ -147,13 +148,16 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         wallpaperMenu.removeAllItems()
         let builtIn = addWallpaperItem("AlexEmme Beach", action: #selector(selectWallpaper(_:)))
         builtIn.state = selectedWallpaper == nil ? .on : .off
-        for wallpaper in wallpaperLibrary.wallpapers() {
+        let choices = wallpaperLibrary.wallpapers()
+        settings?.wallpaperChoices = choices.map { .init(id: $0.id, name: $0.manifest.name) }
+        settings?.wallpaperID = selectedWallpaper?.id ?? ""
+        for wallpaper in choices {
             let item = addWallpaperItem(wallpaper.manifest.name, action: #selector(selectWallpaper(_:)))
             item.representedObject = wallpaper.id
             item.state = wallpaper.id == selectedWallpaper?.id ? .on : .off
         }
         wallpaperMenu.addItem(.separator())
-        addWallpaperItem("Importa sfondo…", action: #selector(importWallpaper))
+        addWallpaperItem("Importa temi o sfondi…", action: #selector(importWallpaper))
     }
 
     @discardableResult
@@ -166,29 +170,40 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     @objc private func importWallpaper() {
         let panel = NSOpenPanel()
-        panel.message = "Scegli un’immagine o la cartella di un tema AlexEmme."
+        panel.message = "Scegli immagini, file di tema o cartelle AlexEmme."
         panel.prompt = "Importa"
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
+        panel.allowsMultipleSelection = true
         NSApp.activate()
         panel.begin { [weak self] response in
-            guard response == .OK, let self, let url = panel.url else { return }
-            do {
-                self.applyWallpaper(try self.wallpaperLibrary.importWallpaper(from: url))
-            } catch {
-                let alert = NSAlert(error: error)
-                alert.messageText = "Impossibile importare lo sfondo"
-                alert.runModal()
+            guard response == .OK, let self else { return }
+            var failures: [String] = []
+            for url in panel.urls {
+                do {
+                    _ = try self.wallpaperLibrary.importWallpaper(from: url)
+                } catch {
+                    failures.append(url.lastPathComponent + " — " + error.localizedDescription)
+                }
             }
+            self.updateWallpaperMenu()
+            guard !failures.isEmpty else { return }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Alcuni temi non sono stati importati"
+            alert.informativeText = failures.joined(separator: "\n")
+            alert.runModal()
         }
     }
 
     @objc private func selectWallpaper(_ item: NSMenuItem) {
-        guard let id = item.representedObject as? String else {
+        selectWallpaper(id: item.representedObject as? String ?? "")
+    }
+
+    private func selectWallpaper(id: String) {
+        if id.isEmpty {
             applyWallpaper(nil)
-            return
-        }
-        if let wallpaper = wallpaperLibrary.wallpapers().first(where: { $0.id == id }) {
+        } else if let wallpaper = wallpaperLibrary.wallpapers().first(where: { $0.id == id }) {
             applyWallpaper(wallpaper)
         }
     }
@@ -196,7 +211,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private func applyWallpaper(_ wallpaper: ImportedWallpaper?) {
         guard wallpaper?.id != selectedWallpaper?.id else { return }
         selectedWallpaper = wallpaper
-        settings?.wallpaperName = wallpaper?.manifest.name
+        settings?.selectPreset(wallpaper)
         UserDefaults.standard.set(wallpaper?.id, forKey: selectedWallpaperKey)
         host?.setImportedWallpaper(wallpaper)
         updateWallpaperMenu()

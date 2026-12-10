@@ -15,24 +15,42 @@ struct ImportedWallpaper {
     struct Manifest: Codable {
         let version: Int
         let name: String
-        let image: String
+        let image: String?
         let fit: Fit?
         let clickEffect: ClickEffect?
+        let settings: [String: Double]?
+
+        init(version: Int, name: String, image: String? = nil,
+             fit: Fit? = nil, clickEffect: ClickEffect? = nil, settings: [String: Double]? = nil) {
+            self.version = version
+            self.name = name
+            self.image = image
+            self.fit = fit
+            self.clickEffect = clickEffect
+            self.settings = settings
+        }
+    }
+
+    struct Media {
+        let image: URL
+        let mimeType: String
+        let poster: URL?
+
+        var rendererConfiguration: [String: String] {
+            var result = ["image": "alexemme-media://wallpaper/image"]
+            if poster != nil { result["poster"] = "alexemme-media://wallpaper/poster" }
+            return result
+        }
     }
 
     let id: String
     let manifest: Manifest
-    let image: URL
-    let mimeType: String
-    let poster: URL?
+    let media: Media?
 
-    var rendererConfiguration: [String: String] {
-        var result = [
-            "image": "alexemme-media://wallpaper/image",
-            "fit": (manifest.fit ?? .cover).rawValue,
-            "clickEffect": (manifest.clickEffect ?? .ripple).rawValue
-        ]
-        if poster != nil { result["poster"] = "alexemme-media://wallpaper/poster" }
+    var rendererConfiguration: [String: String]? {
+        guard var result = media?.rendererConfiguration else { return nil }
+        result["fit"] = (manifest.fit ?? .cover).rawValue
+        result["clickEffect"] = (manifest.clickEffect ?? .ripple).rawValue
         return result
     }
 }
@@ -66,17 +84,39 @@ struct WallpaperLibrary {
         let source = selection.resolvingSymlinksInPath()
         let properties = try source.resourceValues(forKeys: [.isDirectoryKey])
         let description: ImportedWallpaper.Manifest
-        let image: URL
+        let image: URL?
         if properties.isDirectory == true {
-            description = try readManifest(in: source)
-            image = try regularFile(named: description.image, in: source)
+            description = try readManifest(at: regularFile(named: "theme.json", in: source))
+            image = try description.image.map { try regularFile(named: $0, in: source) }
+        } else if ["json", "alexemmetheme"].contains(source.pathExtension.lowercased()) {
+            description = try readManifest(at: source)
+            image = try description.image.map { try regularFile(named: $0, in: source.deletingLastPathComponent()) }
         } else {
             image = source
             description = .init(version: 1, name: source.deletingPathExtension().lastPathComponent,
-                                image: source.lastPathComponent, fit: nil, clickEffect: nil)
+                                image: source.lastPathComponent)
         }
         let name = description.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.count <= 120 else { throw ImportError.invalidManifest }
+
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let id = UUID().uuidString.lowercased()
+        let staging = folder.appendingPathComponent("." + id, isDirectory: true)
+        let destination = folder.appendingPathComponent(id, isDirectory: true)
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? fileManager.removeItem(at: staging) }
+
+        let imageName = try image.map { try storeImage($0, in: staging) }
+        let imported = ImportedWallpaper.Manifest(version: description.version, name: name, image: imageName,
+                                                 fit: description.fit, clickEffect: description.clickEffect,
+                                                 settings: description.settings)
+        try JSONEncoder().encode(imported).write(to: staging.appendingPathComponent("theme.json"), options: .atomic)
+        try fileManager.moveItem(at: staging, to: destination)
+        guard let result = load(destination) else { throw ImportError.invalidManifest }
+        return result
+    }
+
+    private func storeImage(_ image: URL, in directory: URL) throws -> String {
         try checkSize(of: image, maxBytes: 40 * 1_024 * 1_024)
         guard let sourceImage = CGImageSourceCreateWithURL(image as CFURL, nil),
               let identifier = CGImageSourceGetType(sourceImage) as String?,
@@ -92,30 +132,17 @@ struct WallpaperLibrary {
               let firstFrame = CGImageSourceCreateImageAtIndex(sourceImage, 0, nil) else {
             throw ImportError.unsupportedImage
         }
-
-        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        let id = UUID().uuidString.lowercased()
-        let staging = folder.appendingPathComponent("." + id, isDirectory: true)
-        let destination = folder.appendingPathComponent(id, isDirectory: true)
-        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
-        defer { try? fileManager.removeItem(at: staging) }
-
         let imageName = "background." + format.suffix
-        let imported = ImportedWallpaper.Manifest(version: 1, name: name, image: imageName,
-                                                 fit: description.fit, clickEffect: description.clickEffect)
-        try fileManager.copyItem(at: image, to: staging.appendingPathComponent(imageName))
+        try fileManager.copyItem(at: image, to: directory.appendingPathComponent(imageName))
         if frames > 1 {
-            let url = staging.appendingPathComponent("poster.png")
+            let url = directory.appendingPathComponent("poster.png")
             guard let output = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
                 throw ImportError.unsupportedImage
             }
             CGImageDestinationAddImage(output, firstFrame, nil)
             guard CGImageDestinationFinalize(output) else { throw ImportError.unsupportedImage }
         }
-        try JSONEncoder().encode(imported).write(to: staging.appendingPathComponent("theme.json"), options: .atomic)
-        try fileManager.moveItem(at: staging, to: destination)
-        guard let result = load(destination) else { throw ImportError.invalidManifest }
-        return result
+        return imageName
     }
 
     private func load(_ directory: URL) -> ImportedWallpaper? {
@@ -123,19 +150,31 @@ struct WallpaperLibrary {
         guard UUID(uuidString: id) != nil,
               let resource = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
               resource.isDirectory == true, resource.isSymbolicLink != true,
-              let manifest = try? readManifest(in: directory),
-              let image = try? regularFile(named: manifest.image, in: directory),
-              let mime = Self.types.values.first(where: { $0.suffix == image.pathExtension })?.mime
+              let url = try? regularFile(named: "theme.json", in: directory),
+              let manifest = try? readManifest(at: url)
         else { return nil }
-        return .init(id: id, manifest: manifest, image: image, mimeType: mime,
-                     poster: try? regularFile(named: "poster.png", in: directory))
+        let media: ImportedWallpaper.Media?
+        if let filename = manifest.image {
+            guard let image = try? regularFile(named: filename, in: directory),
+                  let mime = Self.types.values.first(where: { $0.suffix == image.pathExtension })?.mime
+            else { return nil }
+            media = .init(image: image, mimeType: mime, poster: try? regularFile(named: "poster.png", in: directory))
+        } else {
+            media = nil
+        }
+        return .init(id: id, manifest: manifest, media: media)
     }
 
-    private func readManifest(in directory: URL) throws -> ImportedWallpaper.Manifest {
-        let url = try regularFile(named: "theme.json", in: directory)
+    private func readManifest(at url: URL) throws -> ImportedWallpaper.Manifest {
         try checkSize(of: url, maxBytes: 16_384)
         guard let manifest = try? JSONDecoder().decode(ImportedWallpaper.Manifest.self, from: Data(contentsOf: url)),
-              manifest.version == 1 else { throw ImportError.invalidManifest }
+              (1...2).contains(manifest.version),
+              manifest.settings.map({ $0.count <= 120 && $0.values.allSatisfy(\.isFinite) }) ?? true
+        else { throw ImportError.invalidManifest }
+        if manifest.image == nil {
+            guard manifest.version == 2, manifest.settings?.isEmpty == false else { throw ImportError.invalidManifest }
+        }
+        if manifest.version == 1 && manifest.settings != nil { throw ImportError.invalidManifest }
         return manifest
     }
 
@@ -162,7 +201,7 @@ struct WallpaperLibrary {
 
         var errorDescription: String? {
             switch self {
-            case .invalidManifest: return "Il pacchetto deve contenere un theme.json versione 1 e un’immagine nella stessa cartella."
+            case .invalidManifest: return "Scegli una cartella con theme.json oppure un file di tema versione 1 o 2. Il tema deve indicare un’immagine locale o le impostazioni della scena."
             case .unsupportedImage: return "Usa un PNG, JPEG, WebP statico o GIF compatibile con i limiti indicati nella guida."
             case .invalidSize: return "Il file è vuoto o supera il limite di dimensione previsto."
             }

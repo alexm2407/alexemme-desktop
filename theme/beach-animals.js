@@ -19,19 +19,33 @@ function syncKayaks() {
   while (kayaks.length > want) kayaks.pop();
   while (kayaks.length < want) { const k = spawnKayak(); if (!k) break; kayaks.push(k); }
 }
-function clickKayak(x, y) {
-  if (!P.kayaks) return false;
+function kayakActionAt(x, y, includeShadow = false) {
+  if (!P.kayaks || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (includeShadow && typeof curS === 'function' && curS(x, y) <= 0) return null;
+  const offsetX = includeShadow ? 8 : 0;
+  const offsetY = includeShadow ? 13 : 0;
   for (let i = kayaks.length - 1; i >= 0; i--) {
-    const boat = kayaks[i], dx = x - boat.x, dy = y - boat.y;
-    if ((boat.opacity ?? 1) < 0.4 || dx * dx + dy * dy > 26 * 26) continue;
+    const boat = kayaks[i], dx = x - boat.x - offsetX, dy = y - boat.y - offsetY;
+    if ((boat.opacity ?? 1) < 0.4 || dx * dx + dy * dy > 30 * 30) continue;
     const cosine = Math.cos(boat.h), sine = Math.sin(boat.h);
     const forward = dx * cosine + dy * sine;
     const across = dy * cosine - dx * sine;
-    if ((forward / 24) ** 2 + (across / 7) ** 2 > 1 && (Math.abs(forward) > 7 || Math.abs(across) > 19)) continue;
-    boat.strokeAge ??= 0;
-    return true;
+    const onHull = (forward / 27) ** 2 + (across / 9) ** 2 <= 1;
+    const paddle = Math.PI / 2 + Math.sin(boat.ph) * 0.55;
+    const alongPaddle = (forward - 0.5) * Math.cos(paddle) + across * Math.sin(paddle);
+    const acrossPaddle = across * Math.cos(paddle) - (forward - 0.5) * Math.sin(paddle);
+    if (!onHull && (Math.abs(alongPaddle) > 19 || Math.abs(acrossPaddle) > 5.5)) continue;
+    return () => {
+      if (!kayaks.includes(boat) || (boat.opacity ?? 1) < 0.4) return false;
+      boat.strokeAge ??= 0;
+      return true;
+    };
   }
-  return false;
+  return null;
+}
+
+function clickKayak(x, y) {
+  return (kayakActionAt(x, y) || kayakActionAt(x, y, true))?.() ?? false;
 }
 
 function paddleStrength(boat, dt) {
@@ -56,7 +70,7 @@ function stepKayaks(dt, surge = null, waveStep = dt) {
     else if (!k.waveDrift && k.waveProbe !== Math.floor(surge.progress * 18)
       && window.BeachSurge.intercepts(surge, kayakDepth(k.x, k.y))) {
       k.waveProbe = Math.floor(surge.progress * 18);
-      const drift = window.BeachSurge.capture(surge, k.x, k.y, kayakDepth, kayakClear);
+      const drift = window.BeachSurge.capture(surge, k.x, k.y, kayakDepth, kayakClear, -42);
       if (drift) {
         drift.heading = k.h;
         k.waveDrift = drift;
@@ -69,9 +83,11 @@ function stepKayaks(dt, surge = null, waveStep = dt) {
       window.BeachSurge.carry(drift, surge, waveStep, kayakDepth, kayakClear);
       k.x = drift.x;
       k.y = drift.y;
-      k.h = drift.heading + drift.lean * 0.55 + paddle * 0.05;
-      k.opacity = drift.opacity;
-      if (drift.resting == null) k.ph += waveStep * 1.8;
+      k.h = drift.heading + drift.lean * 0.28 + paddle * 0.05;
+      k.opacity = Math.min(1, (k.opacity ?? 1) + waveStep * 1.4);
+      const moving = drift.resting == null || drift.returning;
+      if (moving) k.ph = (k.ph + waveStep * (1.8 + paddle * 2.8)) % (Math.PI * 2);
+      if (drift.done) k.waveDrift = null;
       plans[i] = null;
       continue;
     }
@@ -146,7 +162,7 @@ function stepKayaks(dt, surge = null, waveStep = dt) {
       k.x += plan.dx;
       k.y += plan.dy;
     }
-    if (k.waveDrift?.done || (plan && (curS(k.x, k.y) < 40 || !worldClear(k.x, k.y, 25)))) {
+    if (plan && (curS(k.x, k.y) < 40 || !worldClear(k.x, k.y, 25))) {
       const replacement = spawnKayak();
       if (replacement) kayaks[i] = replacement;
       else kayaks.splice(i, 1);
@@ -192,27 +208,36 @@ function gullHit(bird, x, y) {
   return Math.min(body, tail, wing, beak) <= tolerance;
 }
 
-function clickGull(x, y) {
-  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= W || y >= H) return false;
-  let clicked = null;
-  let nearest = 21 * 21;
+const gullShadowOffset = {x: 34, y: 55};
+
+function gullActionAt(x, y, shadowOnly = false) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= W || y >= H) return null;
+  let target = null;
+  let nearest = 23 * 23;
+  const px = x - (shadowOnly ? gullShadowOffset.x : 0);
+  const py = y - (shadowOnly ? gullShadowOffset.y : 0);
   for (const bird of birds) {
-    const dx = x - bird.x, dy = y - bird.y;
+    const dx = px - bird.x, dy = py - bird.y;
     const distance = dx * dx + dy * dy;
     if (distance < nearest && gullHit(bird, dx, dy)) {
-      clicked = bird;
+      target = bird;
       nearest = distance;
     }
   }
-  if (!clicked) return false;
-  if (!clicked.startle) {
-    const s = Math.sin(clicked.h), c = Math.cos(clicked.h);
-    const side = c * (y - clicked.y) - s * (x - clicked.x);
-    const towardCenter = c * (H / 2 - clicked.y) - s * (W / 2 - clicked.x);
-    const turn = Math.abs(side) > 0.8 ? -Math.sign(side) : (towardCenter < 0 ? -1 : 1);
-    clicked.startle = { remaining: gullStartleDuration, turn };
-  }
-  return true;
+  if (!target) return null;
+  const s = Math.sin(target.h), c = Math.cos(target.h);
+  const side = c * (py - target.y) - s * (px - target.x);
+  const towardCenter = c * (H / 2 - target.y) - s * (W / 2 - target.x);
+  const turn = Math.abs(side) > 0.8 ? -Math.sign(side) : (towardCenter < 0 ? -1 : 1);
+  return () => {
+    if (!birds.includes(target)) return false;
+    target.startle ||= { remaining: gullStartleDuration, turn };
+    return true;
+  };
+}
+
+function clickGull(x, y) {
+  return (gullActionAt(x, y) || gullActionAt(x, y, true))?.() ?? false;
 }
 
 function stepBirds(dt, surge = null) {

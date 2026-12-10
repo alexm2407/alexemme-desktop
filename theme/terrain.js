@@ -60,11 +60,11 @@ function buildNoise() {
 }
 function islandSources(width, height, rectangles, adaptive) {
   if (adaptive && rectangles.length) {
-    return rectangles.map(({x, y, width: iconWidth, height: iconHeight}) => ({
+    return rectangles.map(({x, y, width: iconWidth, height: iconHeight, widget}) => ({
       cx: x + iconWidth / 2,
       cy: y + iconHeight / 2,
-      hw: Math.max(4, iconWidth / 2 - 4),
-      hh: Math.max(4, iconHeight / 2 - 2),
+      hw: widget ? iconWidth + 18 : Math.max(4, iconWidth / 2 - 4),
+      hh: widget ? iconHeight + 18 : Math.max(4, iconHeight / 2 - 2),
     }));
   }
 

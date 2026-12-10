@@ -6,13 +6,13 @@ AlexEmme Desktop è uno sfondo animato gratuito per macOS, con sorgente disponib
 
 Scarica la versione gratuita dalla [pagina delle release](https://github.com/alexm2407/alexemme-desktop/releases/latest) oppure compila da sorgente seguendo le istruzioni qui sotto. Apri **AlexEmme Desktop.app** dal Finder. L’icona con le onde appare nella barra dei menu e il tema si avvia sulla Scrivania. Se l’app è già in esecuzione, riaprila dal Finder per mostrare le impostazioni. **Pausa animazione** ferma lo sfondo sulla scena corrente. **Disattiva sfondo** nasconde le finestre dell’app e mostra di nuovo lo sfondo sottostante. **Esci** chiude l’app.
 
-I conigli partono da due. Gli adulti si avvicinano e nascono cuccioli quando trovano spazio sulla sabbia, fino a 15 esemplari. Dopo il picco il gruppo si riduce gradualmente a due e il ciclo riparte. In **Impostazioni… → Animali e passeggiatori** puoi cambiare il limite, la velocità o disattivare la colonia.
+I conigli partono da due. Gli adulti si avvicinano e nascono cuccioli quando trovano spazio sulla sabbia, fino a 15 esemplari. Conigli e passeggiatori occupano più zone di terra. La colonia può raggiungere l’isola centrale e la parte bassa della costa. Dopo il picco il gruppo si riduce gradualmente a due e il ciclo riparte. In **Impostazioni… → Animali e passeggiatori** puoi cambiare il limite, la velocità o disattivare la colonia.
 
 Gli alligatori entrano in scena vicino alla riva. Inseguono brevemente chi passeggia sulla sabbia e poi rientrano in acqua, dove si immergono fino a sparire. I passeggiatori riescono sempre a sfuggire all’alligatore. Puoi attivarli o disattivarli in **Animali e passeggiatori → Mostra alligatori**.
 
-Fai clic su fauna, passeggiatori, imbarcazioni, palme o faro per provocare una breve reazione. Le imbarcazioni accennano una virata o una pagaiata e la chioma delle palme oscilla dalla base delle fronde alla punta. Gli uccelli passano davanti alle imbarcazioni e alle figure a terra. Un clic in acqua libera produce un’increspatura. La voce **Effetti del puntatore** controlla le interazioni. Puoi disattivare separatamente i clic sugli uccelli. L’accesso al Finder permette all’app di riconoscere le icone e lasciare loro i clic.
+Fai clic su fauna, passeggiatori, imbarcazioni, palme o faro per provocare una breve reazione. Il clic funziona anche sulle ombre proiettate e resta associato all’oggetto mentre si muove. Le imbarcazioni accennano una virata o una pagaiata e la chioma delle palme oscilla dalla base delle fronde alla punta. Gli uccelli passano davanti alle imbarcazioni e alle figure a terra. I pellicani seguono rotte indipendenti e la loro ombra segue il battito delle ali. Un clic in acqua libera produce un’increspatura. La voce **Effetti del puntatore** controlla le interazioni. Puoi disattivare separatamente i clic sugli uccelli. L’accesso al Finder permette all’app di riconoscere le icone e lasciare loro i clic.
 
-**Mare e onde → Effetto Tsunami** è disattivato all’inizio. Quando arriva l’onda, animali e passeggiatori a terra cercano riparo. Chi viene travolto svanisce in dissolvenza. I velieri, i kayak e gli alligatori in acqua intercettati dal fronte vengono accompagnati sulla sabbia. Lì svaniscono gradualmente e dopo la ritirata si generano nuovi esemplari in mare. Gli uccelli cambiano rotta, le palme si piegano e il faro lampeggia.
+**Mare e onde → Effetto Tsunami** è disattivato all’inizio. Animali e passeggiatori a terra cercano riparo. Solo quelli raggiunti e sommersi nel tratto esposto vicino alla riva possono svanire in dissolvenza. Velieri e kayak seguono la direzione della corrente e tornano in acqua dopo il ritiro. Gli uccelli cambiano rotta, le palme si piegano con le loro ombre e il faro lampeggia.
 
 ### Timer di concentrazione
 
@@ -26,25 +26,32 @@ In **Impostazioni di Sistema → Scrivania e Dock**, nella sezione **Scrivania e
 
 Dal menu con le onde apri **Isole dalle icone…**. In **Generale**, usa **Consenti accesso al Finder** e decidi nel dialogo di Automazione di macOS. L’app legge la geometria delle icone per adattare la costa e inoltrare i clic soltanto dove il desktop è libero. I file e i clic originali restano gestiti dal Finder.
 
-Ogni icona isolata può generare un’isola. Icone vicine condividono la stessa terra e la costa si rimodella quando le sposti. Quando macOS non ha ancora concesso l’accesso, o Finder non fornisce posizioni affidabili, compare un arcipelago dimostrativo. L’ordinamento automatico e **Usa pile** possono limitare il rilevamento della posizione delle icone. La corsa di Leccamuffo e il timer dal menu restano disponibili.
+La costa presenta sabbia asciutta e bagnata, rocce affioranti e rocce visibili attraverso i bassi fondali. Ogni icona isolata può generare un’isola. Anche i widget nativi della Scrivania, come Calendario e Meteo, contribuiscono alla forma della costa. Oggetti vicini condividono la stessa terra e la costa si rimodella quando li sposti. L’orologio e il timer dell’app lasciano spazio ai widget di macOS. Quando macOS non ha ancora concesso l’accesso, o Finder non fornisce posizioni affidabili, compare un arcipelago dimostrativo. L’ordinamento automatico e **Usa pile** possono limitare il rilevamento della posizione delle icone. La corsa di Leccamuffo e il timer dal menu restano disponibili.
 
-## Creare e importare uno sfondo
+## Importare e cambiare tema
 
-Dal menu con le onde scegli **Sfondi → Importa sfondo…**. Puoi anche usare **Impostazioni → Generale → Importa sfondo…**. Scegli un PNG, JPEG, WebP statico, GIF o una cartella compatibile. Lo sfondo viene copiato nella libreria di AlexEmme Desktop. Dal menu **Sfondi** puoi passare da una creazione importata ad **AlexEmme Beach**. Orologio e timer sono disponibili anche sugli sfondi importati.
+Apri il menu con le onde e scegli **Sfondi → Importa temi o sfondi…**. Puoi selezionare più file o cartelle insieme. Per applicare un tema, scegli il suo nome nello stesso menu oppure in **Impostazioni → Generale → Tema attivo**. Il tema scelto viene ripristinato al prossimo avvio. Le impostazioni della scena restano associate al tema e le durate del timer valgono per tutti i temi.
 
-Per condividere uno sfondo, metti l’immagine e un file `theme.json` nella stessa cartella, poi comprimi la cartella per inviarla. Chi la riceve può estrarla e selezionarla da **Importa sfondo…**.
+- Per uno sfondo personale, importa un PNG, JPEG, WebP statico o GIF. Puoi anche importare una cartella con l’immagine e un `theme.json` versione 1.
+- Per creare una variante animata della spiaggia, usa un file JSON versione 2 con estensione `.alexemmetheme` o `.json`. Puoi anche chiamarlo `theme.json` e inserirlo in una cartella da condividere.
 
 ```json
 {
-  "version": 1,
-  "name": "La mia spiaggia",
-  "image": "spiaggia.png",
-  "fit": "cover",
-  "clickEffect": "ripple"
+  "version": 2,
+  "name": "Costa del mattino",
+  "settings": {
+    "daylightMode": 2,
+    "waterPalette": 1,
+    "sandPalette": 1,
+    "warp": 59,
+    "foam": 78
+  }
 }
 ```
 
-`fit` accetta `cover` per riempire lo schermo o `contain` per mostrare tutta l’immagine. `clickEffect` accetta `ripple` o `none`. Lo schema usa solo file locali. Il limite è 40 MiB, 8.192 pixel per lato e 24 milioni di pixel per immagine. Una GIF può contenere fino a 120 fotogrammi e 38 milioni di pixel complessivi.
+Puoi importare direttamente [Costa del mattino](examples/Costa-del-mattino.alexemmetheme). Le chiavi e i valori disponibili sono descritti in [deskland.json](theme/deskland.json). Le opzioni numerate partono da zero.
+
+Per un tema basato su un’immagine, aggiungi `"image": "spiaggia.png"` e salva l’immagine accanto al manifest. `fit` accetta `cover` o `contain`, e `clickEffect` accetta `ripple` o `none`. Lo schema usa file locali e parametri predefiniti. Il limite è 40 MiB, 8.192 pixel per lato e 24 milioni di pixel per immagine. Una GIF può contenere fino a 120 fotogrammi e 38 milioni di pixel complessivi.
 
 ## Consumi
 

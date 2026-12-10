@@ -17,6 +17,8 @@ const nativeFps = [20, 24, 30];
 let rawSettings = {...defaultSettings};
 let P = resolveValues(rawSettings);
 let icons = [];
+let systemWidgets = [];
+let preparedClick;
 let excluded = [];
 let widgetRects = [];
 let nativeInsets;
@@ -246,7 +248,8 @@ function curS(x, y) {
 
 function updateCoast() {
   if (!NZ || NZ.wx.length !== Gw * Gh || needsNoise) buildNoise();
-  const destination = computeField(islandSources(W, H, icons, P.adaptive));
+  const anchors = [...(P.adaptive ? icons : []), ...systemWidgets];
+  const destination = computeField(islandSources(W, H, anchors, P.adaptive || systemWidgets.length > 0));
   if (!FB) {
     FA = FB = destination;
     previousField = nextField = 0;
@@ -305,13 +308,13 @@ function setNativeInsets(insets) {
 }
 
 function updateExclusions(dock = availableDock()) {
-  excluded = [...icons, ...dockRects(dock), ...widgetRects];
+  excluded = [...icons, ...systemWidgets, ...dockRects(dock), ...widgetRects];
   scenery.setExclusions(excluded);
 }
 
 function updateLayout() {
   const dock = availableDock();
-  widgets.setLayout({width: W, height: H, icons, dock});
+  widgets.setLayout({width: W, height: H, icons: [...icons, ...systemWidgets], dock});
   updateExclusions(dock);
   layoutRevision++;
   if (canRender) {
@@ -474,6 +477,7 @@ function setSuspended(value) {
     if (wakeTimer) clearTimeout(wakeTimer);
     animationId = wakeTimer = 0;
     importedRipple?.cancel();
+    preparedClick = undefined;
     scenery.leave();
   } else {
     lastFrameAt = nextFrameAt = 0;
@@ -482,19 +486,28 @@ function setSuspended(value) {
   }
 }
 
-function setIcons(rectangles) {
+function replaceDesktopRegions(rectangles, old, widget) {
   const next = rectangles.map(rect => ({
     x: Number(rect.x), y: Number(rect.y), width: Number(rect.w ?? rect.width), height: Number(rect.h ?? rect.height),
   })).filter(rect => Object.values(rect).every(Number.isFinite) && rect.width > 0 && rect.height > 0);
   const keys = ['x', 'y', 'width', 'height'];
-  if (next.length === icons.length && next.every((rect, index) => keys.every(key => Math.abs(rect[key] - icons[index][key]) < 0.25))) return;
-  icons = next;
-  // Protegge subito le icone spostate dagli effetti del puntatore.
+  if (next.length === old.length && next.every((rect, index) =>
+    keys.every(key => Math.abs(rect[key] - old[index][key]) < 0.25))) return;
+  if (widget) systemWidgets = next.map(rect => ({ ...rect, widget: true }));
+  else icons = next;
   updateExclusions();
-  needsCoast ||= Boolean(P.adaptive);
+  needsCoast ||= widget || Boolean(P.adaptive);
   needsLayout = true;
   if (frames && !layoutDue) layoutDue = performance.now() + 85;
   schedule();
+}
+
+function setIcons(rectangles) {
+  replaceDesktopRegions(rectangles, icons, false);
+}
+
+function setSystemWidgets(rectangles) {
+  replaceDesktopRegions(rectangles, systemWidgets, true);
 }
 
 function setSettings(update = {}, reset = false) {
@@ -532,17 +545,42 @@ function pointer(x, y, inside, down) {
   scenery.move(x, y);
 }
 
-function click(x, y) {
-  if (suspended || !Number.isFinite(x) || !Number.isFinite(y)) return;
-  if (icons.some(rect => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height)) return;
+function desktopItemAt(x, y) {
+  const contains = rect => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
+  return icons.some(contains) || systemWidgets.some(contains);
+}
+
+function objectActionAt(x, y) {
+  const bird = includeShadow => P.birdInteractions &&
+    (gullActionAt(x, y, includeShadow) || scenery.birdActionAt(x, y, P, includeShadow));
+  const palm = includeShadow => {
+    const hit = findPalmAt(x, y, includeShadow);
+    return hit ? () => rustlePalm(hit) : null;
+  };
+  return bird(false) || scenery.objectActionAt(x, y, P) || palm(false) || kayakActionAt(x, y, false)
+    || bird(true) || scenery.objectActionAt(x, y, P, true) || palm(true) || kayakActionAt(x, y, true);
+}
+
+function prepareClick(x, y, sequence) {
+  preparedClick = undefined;
+  if (!Number.isInteger(sequence) || suspended || importedWallpaper || !P.interactiveEffects ||
+      desktopItemAt(x, y) || !worldClear(x, y, 0)) return;
+  const action = objectActionAt(x, y);
+  if (action) preparedClick = { sequence, action, at: performance.now() };
+}
+
+function click(x, y, sequence) {
+  const press = preparedClick;
+  preparedClick = undefined;
+  if (suspended || !Number.isFinite(x) || !Number.isFinite(y) || desktopItemAt(x, y)) return;
   if (widgets.click(x, y)) return;
-  if (!P.interactiveEffects || !worldClear(x, y, 4)) return;
+  if (!P.interactiveEffects || !worldClear(x, y, 0)) return;
   if (importedWallpaper) {
     if (importedWallpaper.clickEffect === 'ripple' && !lowPower) rippleOnImportedImage(x, y);
     return;
   }
-  if (P.birdInteractions && (clickGull(x, y) || scenery.clickBird(x, y, P))) return;
-  if (scenery.clickObject(x, y, P) || clickPalm(x, y) || clickKayak(x, y)) return;
+  if (press && press.sequence === sequence && performance.now() - press.at <= 1200 && press.action()) return;
+  if (objectActionAt(x, y)?.()) return;
   scenery.ripple(x, y, P);
 }
 
