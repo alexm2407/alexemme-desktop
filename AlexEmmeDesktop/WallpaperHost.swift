@@ -44,10 +44,12 @@ final class WallpaperHost: NSObject {
         }
         let entry = themeFolder.appendingPathComponent("index.html")
         guard FileManager.default.isReadableFile(atPath: entry.path) else {
-            onError?("Il file index.html di AlexEmme Beach non è disponibile.")
+            onError?("Il file index.html di AlexEmme Maree non è disponibile.")
             return
         }
         isRunning = true
+        let displays = NSScreen.screens.compactMap(\.alexemmeDisplayID)
+        displaysSleeping = !displays.isEmpty && displays.allSatisfy { CGDisplayIsAsleep($0) != 0 }
         bindNotifications()
         if blocker != nil {
             reconcileScreens()
@@ -83,6 +85,11 @@ final class WallpaperHost: NSObject {
         systemSleeping = false
         sessionInactive = false
         updateVisible(false)
+    }
+
+    func reload() {
+        for surface in surfaces.values { surface.reload() }
+        refreshVisibility()
     }
 
     func setImportedWallpaper(_ wallpaper: ImportedWallpaper?) {
@@ -276,14 +283,15 @@ final class WallpaperHost: NSObject {
     private var isSystemPaused: Bool { displaysSleeping || systemSleeping || sessionInactive }
 
     private static func localPalmURLs(in folder: URL) -> String {
-        let names = ["beach-coconut-palm-v2", "beach-coconut-palm-curved", "beach-coconut-palm-airy",
-                     "beach-coconut-palm-windswept", "beach-coconut-palm-arch"]
+        let filenames = ["beach-coconut-palm-v2.png", "beach-coconut-palm-curved.png",
+                         "beach-coconut-palm-airy.png", "beach-coconut-palm-windswept.png",
+                         "beach-coconut-palm-arch.png", "shore-sand.jpg", "shore-stones.png"]
         let resources = folder.appendingPathComponent("assets", isDirectory: true)
         var images: [String: String] = [:]
-        for name in names {
-            let filename = name + ".png"
+        for filename in filenames {
             if let data = try? Data(contentsOf: resources.appendingPathComponent(filename)) {
-                images[filename] = "data:image/png;base64," + data.base64EncodedString()
+                let mime = filename.hasSuffix(".jpg") ? "image/jpeg" : "image/png"
+                images[filename] = "data:" + mime + ";base64," + data.base64EncodedString()
             }
         }
         guard let json = try? JSONSerialization.data(withJSONObject: images, options: [.withoutEscapingSlashes]),
@@ -344,6 +352,7 @@ final class WallpaperHost: NSObject {
             let covered = autoPause && observingDesktop && WallpaperCoverage.isCovered(surface.coverageBounds, by: snapshot.windows)
             hasCoveredDisplay = hasCoveredDisplay || covered
             surface.setPaused(forcedPause || covered)
+            surface.checkAnimationHealth()
         }
         if let id = activePointerDisplay, surfaces[id]?.paused != false {
             activePointerDisplay = nil
@@ -490,6 +499,9 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     private var pendingPointer: [String: Any]?
     private var pendingTimerActions: [String] = []
     private var restartCount = 0
+    private var navigationGeneration = 0
+    private var lastAnimationFrameAt = ProcessInfo.processInfo.systemUptime
+    private var lastRestartAt: TimeInterval?
 
     private(set) var icons: [CGRect] = []
     private var systemWidgets: [CGRect] = []
@@ -520,6 +532,7 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
 
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.inactiveSchedulingPolicy = .none
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.userContentController.add(blocker)
         if let media = importedWallpaper?.media {
@@ -533,7 +546,6 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
 
         messages.target = self
         webView.configuration.userContentController.add(messages, name: "alexemmeHost")
-        installDocumentScript()
 
         webView.navigationDelegate = self
         webView.underPageBackgroundColor = NSColor(red: 0.05, green: 0.13, blue: 0.18, alpha: 1)
@@ -552,7 +564,43 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
 
     func present() {
         window.orderFrontRegardless()
+        loadDocument()
+    }
+
+    func reload() {
+        restartCount = 0
+        lastRestartAt = nil
+        loadDocument()
+    }
+
+    private func loadDocument() {
+        guard !closed else { return }
+        navigationGeneration += 1
+        ready = false
+        isInitialized = false
+        pointerInFlight = false
+        pendingPointer = nil
+        lastAnimationFrameAt = ProcessInfo.processInfo.systemUptime
+        installDocumentScript()
         webView.loadFileURL(entry, allowingReadAccessTo: folder)
+    }
+
+    func checkAnimationHealth() {
+        guard importedWallpaper?.media == nil, !paused, ready, isInitialized,
+              ProcessInfo.processInfo.systemUptime - lastAnimationFrameAt > 35,
+              restartCount < 2 else { return }
+        recoverAnimation()
+    }
+
+    private func recoverAnimation() {
+        guard !closed else { return }
+        guard restartCount < 2 else {
+            onFailure?("Il paesaggio non riparte. Scegli «Ricarica sfondo» nel menu.")
+            return
+        }
+        restartCount += 1
+        lastRestartAt = ProcessInfo.processInfo.systemUptime
+        loadDocument()
     }
 
     func close() {
@@ -609,6 +657,7 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     func setPaused(_ value: Bool) {
         guard paused != value else { return }
         paused = value
+        lastAnimationFrameAt = ProcessInfo.processInfo.systemUptime
         if value { sendPointer(nil) }
         dispatch("deskland:pause", ["paused": paused])
     }
@@ -729,6 +778,7 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard !closed else { return }
         ready = true
+        let generation = navigationGeneration
         let events: [[String: Any]] = [
             ["name": "deskland:settings", "detail": settings],
             ["name": "deskland:icons", "detail": rectPayload(icons)],
@@ -741,9 +791,9 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
             "for (const event of events) window.dispatchEvent(new CustomEvent(event.name, {detail: event.detail}));",
             arguments: ["events": events], in: nil, in: .page
         ) { [weak self] result in
-            guard let self, self.ready, !self.closed else { return }
+            guard let self, self.ready, !self.closed, generation == self.navigationGeneration else { return }
             if case .failure = result {
-                self.onFailure?("WebKit non ha potuto inizializzare AlexEmme Beach.")
+                self.onFailure?("WebKit non ha potuto inizializzare AlexEmme Maree.")
                 return
             }
             self.isInitialized = true
@@ -770,16 +820,7 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        guard !closed else { return }
-        ready = false
-        isInitialized = false
-        guard restartCount < 2 else {
-            onFailure?("Il processo WebKit del tema si è interrotto ripetutamente.")
-            return
-        }
-        restartCount += 1
-        installDocumentScript()
-        webView.loadFileURL(entry, allowingReadAccessTo: folder)
+        recoverAnimation()
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -788,6 +829,18 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
               source.resolvingSymlinksInPath().standardizedFileURL.path == entry.standardizedFileURL.path,
               let data = message.body as? [String: Any], let type = data["type"] as? String else { return }
         switch type {
+        case "renderAlive":
+            let now = ProcessInfo.processInfo.systemUptime
+            lastAnimationFrameAt = now
+            if let lastRestartAt, now - lastRestartAt >= 60 {
+                restartCount = 0
+                self.lastRestartAt = nil
+            }
+        case "renderContextLost":
+            // Give WebKit time to restore the graphics context before the watchdog reloads.
+            lastAnimationFrameAt = ProcessInfo.processInfo.systemUptime - 23
+        case "renderFailed":
+            recoverAnimation()
         case "timer":
             let state = data["state"] as? [String: Any] ?? data
             onTimerState?(state)

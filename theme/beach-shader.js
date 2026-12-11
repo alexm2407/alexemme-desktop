@@ -10,6 +10,8 @@ void main() {
 const FS = `#version 300 es
 precision highp float;
 uniform sampler2D uNoise, uFA, uFB;
+uniform sampler2D uSandMaterial, uStoneMaterial;
+uniform float uPhotoMaterials;
 uniform vec2 uRes, uGrid;
 uniform float uScale, uSeed, uStep, uMix, uTime, uWaveTravel, uRunup, uShallow, uShoal, uGrain, uWave, uSigma, uSpacing;
 uniform float uShoalAlpha, uFoamAmount, uReflections, uSparkLayers;
@@ -40,40 +42,40 @@ float hash2(vec2 p) {
 }
 float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
 vec4 N(vec2 p, float scale) { return texture(uNoise, p / scale + uSeed * 0.013); }
-// Irregular, sunlit rocks in a narrow coastal strip. The cell spacing keeps
-// the rock and its shadow within one lookup even in the closest view.
-vec3 coastalStones(vec3 surface, vec2 p, float depth, float grit) {
-  float band = ss(-30.0, -14.0, depth) * (1.0 - ss(39.0, 68.0, depth));
-  if (band < 0.002) return surface;
-  const float size = 58.0;
+// By AlexEmme
+// A sparse atlas along the signed shoreline. Darker stones disappear under deeper water.
+vec3 coastalStones(vec3 surface, vec2 p, float depth) {
+  float band = ss(-41.0, -22.0, depth) * (1.0 - ss(28.0, 62.0, depth));
+  if (band < 0.002 || uPhotoMaterials < 0.5) return surface;
+  const float size = 94.0;
   mat2 twist = mat2(0.94, 0.342, -0.342, 0.94);
   vec2 grid = twist * p / size;
   vec2 cell = floor(grid);
   vec2 key = cell + vec2(uSeed * 1.7, uSeed * 1.31);
   float pick = hash2(key + 9.1);
-  float patchNoise = N(cell * size + 22.0, 245.0).a;
-  if (pick > mix(0.42, 0.76, ss(0.27, 0.67, patchNoise))) return surface;
-  vec2 center = 0.5 + 0.26 * (vec2(hash2(key + 3.2), hash2(key + 8.6)) - 0.5);
-  vec2 displaced = (fract(grid) - center) * size;
-  float radius = mix(4.0, 15.0, pow(hash2(key + 2.4), 1.8));
-  if (dot(displaced, displaced) > pow(radius + 8.0, 2.0)) return surface;
+  if (pick > mix(0.32, 0.55, N(cell * size + 22.0, 220.0).a)) return surface;
 
-  vec2 axis = normalize(vec2(hash2(key + 13.2) - 0.49, 0.36));
-  vec2 position = vec2(dot(displaced, axis), dot(displaced, vec2(-axis.y, axis.x))) / radius;
-  float narrow = mix(1.05, 1.62, hash2(key + 7.3));
-  vec2 shape = vec2(position.x, position.y * narrow);
-  float facet = N(p + key, 29.0).g - 0.50;
-  float outline = mix(length(shape), max(abs(shape.x), abs(shape.y) + abs(shape.x) * 0.22), 0.45) + facet * 0.30;
-  float edge = 1.0 - ss(0.72, 0.94, outline);
-  float shade = 1.0 - ss(0.71, 1.19, length((position - vec2(0.13, 0.22)) * vec2(1.0, narrow)));
-  float relief = clamp(0.52 - dot(shape, normalize(vec2(0.45, 0.7))) * 0.43 + facet * 0.29, 0.08, 1.0);
-  vec3 base = mix(vec3(0.29, 0.245, 0.195), vec3(0.58, 0.49, 0.38), hash2(key + 4.9));
-  vec3 lit = mix(base * 0.73, base * 1.27 + vec3(0.044, 0.033, 0.018), relief);
-  lit += vec3(grit - 0.5) * 0.085;
-  float sinking = ss(4.0, 54.0, depth);
-  vec3 stone = mix(lit * uSandLight, lit * vec3(0.59, 0.83, 0.78) * uShallowsLight, sinking);
-  surface *= 1.0 - shade * band * (1.0 - sinking * 0.75) * 0.29;
-  return mix(surface, stone, edge * band * (1.0 - 0.71 * sinking));
+  vec2 center = 0.5 + 0.19 * (vec2(hash2(key + 3.2), hash2(key + 8.6)) - 0.5);
+  vec2 offset = (fract(grid) - center) * size;
+  float radius = mix(10.0, 23.0, pow(hash2(key + 2.4), 1.4));
+  if (dot(offset, offset) > (radius + 8.0) * (radius + 8.0)) return surface;
+  vec2 axis = normalize(vec2((hash2(key + 13.2) - 0.5) * 0.7, 0.8));
+  vec2 position = vec2(dot(offset, axis), dot(offset, vec2(-axis.y, axis.x))) / radius;
+  float tileIndex = floor(hash2(key + 4.9) * 4.0);
+  vec2 tile = vec2(mod(tileIndex, 2.0), floor(tileIndex / 2.0));
+  vec2 insideTile = clamp(position * 0.46 + 0.5, 0.016, 0.984);
+  vec4 stone = texture(uStoneMaterial, (tile + insideTile) * 0.5);
+  float sinking = ss(2.0, 49.0, depth);
+  float shadow = 1.0 - ss(0.66, 1.0, length(position - vec2(0.24, 0.29)));
+  surface *= 1.0 - shadow * band * (1.0 - sinking * 0.8) * 0.24;
+  vec3 lit = mix(stone.rgb * uSandLight, stone.rgb * vec3(0.61, 0.83, 0.78) * uShallowsLight, sinking);
+  return mix(surface, lit, stone.a * band * (1.0 - 0.78 * sinking));
+}
+float photographicSand(vec2 p) {
+  if (uPhotoMaterials < 0.5) return 1.0;
+  vec3 photograph = texture(uSandMaterial, p / 193.0).rgb;
+  float relief = dot(photograph, vec3(0.299, 0.587, 0.114)) - 0.70;
+  return clamp(1.0 + relief * 0.48, 0.85, 1.12);
 }
 float fieldS(sampler2D t, vec2 p) { return texture(t, (p / uStep + 0.5) / uGrid).r; }
 
@@ -291,7 +293,7 @@ void main() {
     // La sabbia mantiene la stessa luce sopra e sotto il pelo dell'acqua.
     float shoreline = ss(2.0, 38.0, s);
     vec3 wetBed = clamp(mix(sandRamp((g1 - 0.5) * 0.1 * gAmt), WETSAND, 0.6) + uSandShift, 0.0, 1.0);
-    col = mix(col, wetBed * mix(uSandLight, uShallowsLight, shoreline), 1.0 - shoreline);
+    col = mix(col, wetBed * mix(uSandLight, uShallowsLight, shoreline) * photographicSand(p), 1.0 - shoreline);
 
     // 皮划艇的影子（清澈的水，影子落在海底）
     float shadow = 0.0;
@@ -300,7 +302,7 @@ void main() {
       vec4 k = uKay[i];
       vec2 shadowOffset = p - k.xy - vec2(8.0, 13.0);
       if (uKayOpacity[i] <= 0.0 || dot(shadowOffset, shadowOffset) > 900.0) continue;
-      vec2 q2 = rot(-k.z) * shadowOffset;
+      vec2 q2 = rot(-k.z) * shadowOffset / 0.87;
       float sd = hullSD(q2);
       vec2 pd = paddleSD(q2, k.w);
       shadow = max(shadow, uKayOpacity[i] * ss(1.6, -1.6, min(sd, min(pd.x, pd.y))));
@@ -337,10 +339,10 @@ void main() {
     vec3 moist = mix(vec3(0.88, 0.78, 0.61), WETSAND * vec3(0.94, 0.91, 0.87), wet);
     vec3 sand = mix(dry, moist, wet * 0.76 + damp * 0.29);
     float stipple = (g2 - 0.5) * (0.08 + 0.025 * wet) + relief * 0.077;
-    col = clamp(sand * (1.0 + stipple) + uSandShift, 0.0, 1.0) * uSandLight;
+    col = clamp(sand * (1.0 + stipple) * photographicSand(p) + uSandShift, 0.0, 1.0) * uSandLight;
   }
 
-  col = coastalStones(col, p, s, g2);
+  col = coastalStones(col, p, s);
 
   // ---------- 一层层冲上沙滩的薄水 ----------
   // 同时有 3 层：各自推进 → 停住 → 回落，最高点各不相同；前沿一道颗粒白边，退去后留下慢慢消失的湿痕
@@ -400,6 +402,7 @@ void main() {
     vec4 k = uKay[i];
     vec2 q = rot(-k.z) * (p - k.xy);
     if (uKayOpacity[i] <= 0.0 || dot(q, q) > 900.0) continue;
+    q /= 0.87;
     float sd = hullSD(q);
     vec2 pd = paddleSD(q, k.w);
     // 桨在船下面的部分先画

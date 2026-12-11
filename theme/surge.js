@@ -69,8 +69,37 @@
   const routeStep = 14;
   const drySand = 9;
   const shorePause = 0.8;
+  const traffic = { frame: 0, actors: new Set() };
 
-  function coastalRoute(x, y, terrain, isClear, target, initialDepth = terrain(x, y)) {
+  function beginFrame(surge) {
+    if (!surge && !traffic.actors.size) return;
+    traffic.frame++;
+    // Theme changes can remove an actor while its wave is still in progress.
+    for (const actor of traffic.actors) {
+      if (actor.seenAt < traffic.frame - 1) traffic.actors.delete(actor);
+    }
+    if (surge) surge.traffic = traffic;
+  }
+
+  function avoidsTraffic(drift, x, y, isDestination = false, fromX = x, fromY = y) {
+    if (!drift.traffic || !drift.radius) return true;
+    const dx = x - fromX, dy = y - fromY;
+    const lengthSq = dx * dx + dy * dy;
+    for (const other of drift.traffic.actors) {
+      if (other === drift) continue;
+      const gapSq = (drift.radius + other.radius + 2) ** 2;
+      const progress = lengthSq
+        ? clamp(((other.x - fromX) * dx + (other.y - fromY) * dy) / lengthSq, 0, 1)
+        : 0;
+      const offsetX = fromX + progress * dx - other.x;
+      const offsetY = fromY + progress * dy - other.y;
+      if (offsetX * offsetX + offsetY * offsetY < gapSq) return false;
+      if (isDestination && other.goal && (other.goal.x - x) ** 2 + (other.goal.y - y) ** 2 < gapSq) return false;
+    }
+    return true;
+  }
+
+  function coastalRoute(x, y, terrain, isClear, target, initialDepth = terrain(x, y), canSettle = null) {
     const start = { x, y, depth: initialDepth, distance: 0, column: 0, row: 0, score: 0, previous: null };
     const pending = [start];
     const visited = new Map([[0, start]]);
@@ -81,7 +110,7 @@
       }
       const point = pending.splice(next, 1)[0];
       if (visited.get(point.column * 256 + point.row) !== point) continue;
-      if (point.depth >= target) {
+      if (point.depth >= target && (!canSettle || canSettle(point.x, point.y))) {
         const path = [];
         for (let end = point; end.previous; end = end.previous) path.push({ x: end.x, y: end.y });
         return { points: path.reverse(), length: point.distance };
@@ -111,26 +140,44 @@
       && depth <= 0 && undertow(surge, -depth) >= surge.strength * 0.24;
   }
 
-  function capture(surge, x, y, terrain, isClear, returnDepth = -35) {
+  function findDriftRoute(drift, terrain, isClear, target, depth) {
+    if (!drift.traffic?.actors.size) return coastalRoute(drift.x, drift.y, terrain, isClear, target, depth);
+    return coastalRoute(drift.x, drift.y, terrain,
+      (x, y) => isClear(x, y) && avoidsTraffic(drift, x, y), target, depth,
+      (x, y) => avoidsTraffic(drift, x, y, true));
+  }
+
+  function capture(surge, x, y, terrain, isClear, returnDepth = -35, radius = 0) {
     if (!surge) return null;
     const depth = terrain(x, y);
     if (!intercepts(surge, depth) || !isClear(x, y) || !coastExposed(terrain, x, y, depth)) return null;
-    const path = coastalRoute(x, y, terrain, isClear, drySand, depth);
+    const drift = { x, y, radius, traffic: radius ? surge.traffic : null, seenAt: surge.traffic?.frame };
+    if (!avoidsTraffic(drift, x, y)) return null;
+    const path = findDriftRoute(drift, terrain, isClear, drySand, depth);
     if (!path?.points.length) return null;
     const first = path.points[0];
     const heading = Math.atan2(first.y - y, first.x - x);
     const speed = clamp(path.length / Math.max(1.2, (0.66 - surge.progress) * 10) * 1.14, 33, 155);
-    return { x, y, heading, lean: 0, opacity: 1, elapsed: 0, speed, path: path.points,
+    Object.assign(drift, { heading, lean: 0, opacity: 1, elapsed: 0, speed, path: path.points, goal: path.points.at(-1),
       step: 0, retryAt: 0, resting: null, landed: false, done: false, returning: false,
-      returnDepth, trail: [{ x, y }] };
+      returnDepth, trail: [{ x, y }] });
+    drift.traffic?.actors.add(drift);
+    return drift;
   }
 
   function settle(drift, terrain) {
     drift.landed = terrain(drift.x, drift.y) >= 3;
     drift.resting = 0;
+    drift.goal = null;
+  }
+
+  function finish(drift) {
+    drift.done = true;
+    drift.traffic?.actors.delete(drift);
   }
 
   function carry(drift, surge, delta, terrain, isClear) {
+    if (drift.traffic) drift.seenAt = drift.traffic.frame;
     if (drift.done || delta <= 0) return;
     drift.elapsed += delta;
     const takeoff = terrain(drift.x, drift.y);
@@ -146,23 +193,28 @@
 
     const x = drift.x, y = drift.y;
     let point = drift.path[drift.step];
-    const blocked = point && (!isClear(point.x, point.y) || !isClear((point.x + x) / 2, (point.y + y) / 2));
+    const pathClear = (px, py) => isClear(px, py) && isClear((px + x) / 2, (py + y) / 2)
+      && avoidsTraffic(drift, px, py, false, x, y);
+    const blocked = point && !pathClear(point.x, point.y);
     if (!point || blocked) {
       if (drift.returning && takeoff <= drift.returnDepth && (!point || blocked)) {
-        drift.done = true;
+        finish(drift);
         return;
       }
       if (drift.elapsed < drift.retryAt) return;
-      const replacement = drift.returning
-        ? coastalRoute(x, y, (px, py) => -terrain(px, py), isClear, -drift.returnDepth)
-        : terrain(x, y) < drySand ? coastalRoute(x, y, terrain, isClear, drySand) : null;
+      const replacement = drift.returning ? findDriftRoute(drift, (px, py) => -terrain(px, py), isClear, -drift.returnDepth, -takeoff)
+        : findDriftRoute(drift, terrain, isClear, drySand, takeoff);
       drift.path = replacement?.points ?? [];
+      drift.goal = drift.path.at(-1) ?? null;
       drift.step = 0;
       point = drift.path[0];
       drift.retryAt = drift.elapsed + 0.9;
+      if (point && !pathClear(point.x, point.y)) { drift.path = []; return; }
     }
-    if (!point || (!drift.returning && drift.elapsed > 10)) {
-      if (!drift.returning) settle(drift, terrain);
+    if (!point || (!drift.returning && drift.elapsed > 12)) {
+      // Another actor may only be passing through a narrow channel. Wait for
+      // the next bounded planning attempt before cutting the trip short.
+      if (!drift.returning && (takeoff >= 3 || drift.elapsed > 12)) settle(drift, terrain);
       return;
     }
 
@@ -186,7 +238,7 @@
     const movement = Math.min(distance, delta * speed * momentum * alignment);
     const weight = movement / distance;
     const nextX = mix(x, point.x, weight), nextY = mix(y, point.y, weight);
-    if (!isClear(nextX, nextY)) {
+    if (!isClear(nextX, nextY) || !avoidsTraffic(drift, nextX, nextY, false, x, y)) {
       // If the shore changed during motion, replan from the current position.
       drift.path = [];
       return;
@@ -198,12 +250,12 @@
     if (movement < distance - 0.001) return;
     drift.step++;
     if (drift.returning) {
-      if (last && terrain(nextX, nextY) <= drift.returnDepth) drift.done = true;
+      if (last && terrain(nextX, nextY) <= drift.returnDepth) finish(drift);
     } else {
       drift.trail.push({ x: nextX, y: nextY });
       if (last && terrain(nextX, nextY) >= 3) settle(drift, terrain);
     }
   }
 
-  window.BeachSurge = { at, coastExposed, inland, undertow, intercepts, capture, carry };
+  window.BeachSurge = { at, beginFrame, coastExposed, inland, undertow, intercepts, capture, carry };
 })();

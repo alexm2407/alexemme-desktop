@@ -61,6 +61,14 @@
 - Ricostruita la geometria della Scrivania da 1.512 × 982 punti, con due widget in alto, l’icona centrale e la costa sul lato destro. Conigli e passeggiatori sono stati osservati sia sull’isola centrale sia nella parte bassa della costa. I due passeggiatori restano presenti con almeno dieci conigli in scena.
 - Verificati la sopravvivenza nell’entroterra, la sommersione prolungata nella fascia costiera e il rientro dei mezzi in mare. Nelle simulazioni su due conformazioni della costa, i 139 soggetti intercettati dall’onda hanno raggiunto la sabbia e sono poi rientrati in mare.
 
+## AlexEmme Maree 0.5.0
+
+- Build universale per Apple Silicon e Intel. In WebKit da file locale sono stati verificati l’avvio con un fotogramma statico, la ripresa del rendering, il timer e le isole sotto i widget. Veliero, gabbiano, canoa e passeggiatore conservano il bersaglio del clic mentre si muovono.
+- Il test dell’orologio dell’onda verifica la prima onda al secondo 300, la ripetizione al secondo 600, l’intervallo minimo di 42 secondi e l’arresto del conteggio durante la pausa.
+- I test della scena verificano il faro in entrambi i sensi, il passaggio dell’onda tra più imbarcazioni e alligatori, i punti distinti di approdo e la ripresa in mare. Le prove della fauna marina controllano le emersioni degli squali, i salti dei pesci, i passaggi delle razze e le reazioni al clic.
+- Il test WebKit delle palme controlla le fronde e le ombre in cinque varianti e verifica che i cocchi vengano disegnati al terzo clic. Il confronto del framebuffer distingue le rocce emerse e sommerse e conferma che il mare aperto conserva lo stesso aspetto.
+- Nel test su 1.100 × 660 punti, il buffer scende da 1.134.375 a 560.280 pixel con il risparmio energetico. Il renderer in pausa produce zero fotogrammi. La prova si è svolta con il display del Mac in stop, quindi la frequenza della scena a Scrivania visibile resta da misurare.
+
 ## Ripetere i controlli
 
 Dalla radice del progetto usa gli strumenti di sviluppo di Xcode e Node. L’app distribuita include le risorse necessarie al suo funzionamento.
@@ -70,6 +78,7 @@ node Tests/leccamuffo.cjs
 node Tests/islands.cjs
 node Tests/pelicans.cjs
 node Tests/gulls.cjs
+node Tests/marine-life.cjs
 node Tests/palms.cjs
 node Tests/scenery-interactions.cjs
 node Tests/alligators.cjs
@@ -86,7 +95,7 @@ swiftc -parse-as-library Tests/NativeThemeSmoke.swift -o /tmp/alexemme-native-sm
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-theme-smoke.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-bird-smoke.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-timer-settings.js
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-performance.js
+/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-performance.js --start-paused
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-depth-order.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-palms-mesh.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-desktop-targets.js

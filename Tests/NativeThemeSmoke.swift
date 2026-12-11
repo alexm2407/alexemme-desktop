@@ -13,6 +13,7 @@ private final class NativeThemeSmoke: NSObject, NSApplicationDelegate, WKNavigat
     private let probe: String
     private let snapshot: URL?
     private let palmJSON: String
+    private let startPaused: Bool
     private var window: NSWindow!
     private var webView: WKWebView!
     private var savedTimer: String?
@@ -22,15 +23,17 @@ private final class NativeThemeSmoke: NSObject, NSApplicationDelegate, WKNavigat
     private var readyCount = 0
     private var timerSettingsRequests = 0
 
-    init(folder: URL, probe: String, snapshot: URL?) throws {
+    init(folder: URL, probe: String, snapshot: URL?, startPaused: Bool) throws {
         self.folder = folder
         self.probe = probe
         self.snapshot = snapshot
+        self.startPaused = startPaused
         let assets = folder.appendingPathComponent("assets", isDirectory: true)
         let palmFiles = try FileManager.default.contentsOfDirectory(at: assets, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent.hasPrefix("beach-coconut-palm-") && $0.pathExtension == "png" }
+            .filter { $0.lastPathComponent.hasPrefix("beach-coconut-palm-") || $0.lastPathComponent.hasPrefix("shore-") }
         let palmURLs = try Dictionary(uniqueKeysWithValues: palmFiles.map {
-            ($0.lastPathComponent, "data:image/png;base64," + (try Data(contentsOf: $0)).base64EncodedString())
+            let mime = $0.pathExtension == "jpg" ? "image/jpeg" : "image/png"
+            return ($0.lastPathComponent, "data:" + mime + ";base64," + (try Data(contentsOf: $0)).base64EncodedString())
         })
         let serialized = try JSONSerialization.data(withJSONObject: palmURLs)
         self.palmJSON = String(decoding: serialized, as: UTF8.self)
@@ -38,11 +41,12 @@ private final class NativeThemeSmoke: NSObject, NSApplicationDelegate, WKNavigat
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 660),
-                          styleMask: [.borderless], backing: .buffered, defer: false)
+                          styleMask: [.titled], backing: .buffered, defer: false)
         window.title = "Verifica offline di AlexEmme Beach"
         window.center()
         loadTheme()
-        window.orderFrontRegardless()
+        window.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { fail("Verifica WebKit scaduta.") }
     }
 
@@ -51,12 +55,14 @@ private final class NativeThemeSmoke: NSObject, NSApplicationDelegate, WKNavigat
         timerSettingsRequests = 0
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.preferences.inactiveSchedulingPolicy = .none
         config.userContentController.add(self, name: "alexemmeHost")
         let savedObject = savedTimer.map { $0 as Any } ?? NSNull()
         let savedData = try? JSONSerialization.data(withJSONObject: savedObject, options: [.fragmentsAllowed])
         let saved = savedData.map { String(decoding: $0, as: UTF8.self) } ?? "null"
         let script = """
         window.alexemmeHost = true;
+        window.desklandPaused = \(startPaused);
         window.alexemmeTimerSaved = \(saved);
         window.alexemmePalmURLs = \(palmJSON);
         window.nativeSmokeDraws = [];
@@ -147,12 +153,14 @@ struct NativeThemeSmokeMain {
     @MainActor static func main() {
         let arguments = CommandLine.arguments
         guard arguments.count >= 3, let probe = try? String(contentsOfFile: arguments[2], encoding: .utf8) else {
-            fail("Uso: NativeThemeSmoke cartella-del-tema controllo.js [anteprima.png]")
+            fail("Uso: NativeThemeSmoke cartella-del-tema controllo.js [anteprima.png] [--start-paused]")
         }
         let folder = URL(fileURLWithPath: arguments[1], isDirectory: true)
-        let snapshot = arguments.count > 3 ? URL(fileURLWithPath: arguments[3]) : nil
+        let options = arguments.dropFirst(3)
+        let snapshot = options.first { $0 != "--start-paused" }.map { URL(fileURLWithPath: $0) }
         let app = NSApplication.shared
-        guard let test = try? NativeThemeSmoke(folder: folder, probe: probe, snapshot: snapshot) else {
+        guard let test = try? NativeThemeSmoke(folder: folder, probe: probe, snapshot: snapshot,
+                                               startPaused: options.contains("--start-paused")) else {
             fail("Impossibile leggere le risorse grafiche del tema.")
         }
         app.setActivationPolicy(.accessory)

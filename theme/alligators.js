@@ -99,6 +99,7 @@
     let homes = [];
     let nextSpawn = 0;
     let serial = 0;
+    let lastSurfacedHome;
     const actors = [];
     const fleeing = new Map();
 
@@ -109,6 +110,7 @@
         actors.length = 0;
         fleeing.clear();
         serial = nextSpawn = 0;
+        lastSurfacedHome = null;
       }
       homes = candidates.filter(point => point.distance > -51 && point.distance <= -8 && isClear(point.x, point.y, 13));
       homes = homes.filter(({ x, y }) => {
@@ -135,7 +137,8 @@
         if (actors.some(actor => distance(actor.home, home) < 72 || distance(actor, home) < 63)) continue;
         const nearest = points.reduce((score, walker) => Math.min(score, distance(home, walker)), 180);
         const variation = (home.rank + (variant * 0.618) % 1) % 1;
-        const score = Math.abs(nearest - 56) * 0.65 + Math.abs(terrain(home.x, home.y) + 18) * 0.7 + variation * 25;
+        const recentlyUsed = lastSurfacedHome ? Math.max(0, 76 - distance(home, lastSurfacedHome)) * 1.8 : 0;
+        const score = Math.abs(nearest - 56) * 0.65 + Math.abs(terrain(home.x, home.y) + 18) * 0.7 + variation * 25 + recentlyUsed;
         if (score < grade) { best = home; grade = score; }
       }
       return best;
@@ -146,6 +149,7 @@
       nextSpawn = time + (home ? 7 + serial % 4 : 4);
       if (!home) return;
       serial += 1;
+      lastSurfacedHome = home;
       const heading = (home.rank + (serial * 0.618) % 1) % 1 * tau;
       actors.push({
         type, x: home.x, y: home.y, home, state: 'surface', stateAt: time, trail: [home],
@@ -259,7 +263,7 @@
       const elevation = terrain(actor.x, actor.y);
       actor.inWater = elevation < 0;
       if (actor.inWater && surge && actor.opacity > 0 && time >= (actor.nextCapture ?? 0)) {
-        const drift = window.BeachSurge?.capture?.(surge, actor.x, actor.y, terrain, safe, -11);
+        const drift = window.BeachSurge?.capture?.(surge, actor.x, actor.y, terrain, safe, -11, 16);
         actor.nextCapture = time + 0.12;
         if (drift) {
           retreat(actor, time);

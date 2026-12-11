@@ -23,9 +23,11 @@ vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename });
 
 const {
   clickPalm, drawMaldivesPalms, findPalmAt, palmBend, unbendPalm,
+  chooseMaldivesPalms, drawPalmCoconuts, hasPalmCoconuts,
   palmTileWidth, palmTileHeight, palmAnchorX, palmAnchorY,
 } = vm.runInContext(`({
   clickPalm, drawMaldivesPalms, findPalmAt, palmBend, unbendPalm,
+  chooseMaldivesPalms, drawPalmCoconuts, hasPalmCoconuts,
   palmTileWidth, palmTileHeight, palmAnchorX, palmAnchorY,
 })`, context);
 const hitMask = new Uint8Array(palmTileWidth * palmTileHeight);
@@ -91,4 +93,54 @@ for (const [x, y] of [[3, -102], [1, -56], [51, -22], [-37, -30]]) {
 }
 assert(Math.abs(palmBend(1, -12, gust, crown)[0]) < 3, 'Il tronco si piega in modo progressivo vicino alla radice');
 
-console.log('Palme: chioma intera e tramatura WebGL, radice ferma, clic su fronde e tronco, raffica e riposo verificati.');
+context.curS = x => x - 414;
+assert(clickPalm(400, 423, 2000));
+assert(clickPalm(400, 423, 2230));
+assert(!hasPalmCoconuts(), 'Due clic fanno muovere le fronde senza far cadere noci');
+assert(clickPalm(640, 423, 2420));
+assert(clickPalm(400, 423, 2570));
+assert(clickPalm(400, 423, 2700));
+assert(!hasPalmCoconuts(), 'Il clic su un’altra palma interrompe la sequenza');
+assert(!clickPalm(530, 520, 2780));
+assert(clickPalm(400, 423, 2810));
+assert(clickPalm(400, 423, 3010));
+assert(!hasPalmCoconuts(), 'Il clic sulla sabbia interrompe la sequenza');
+assert(clickPalm(400, 423, 3700));
+assert(clickPalm(400, 423, 3910));
+assert(!hasPalmCoconuts(), 'Una pausa lunga avvia una nuova sequenza');
+assert(clickPalm(409, 451, 4090), 'L’ombra conta come clic sulla stessa palma');
+assert(hasPalmCoconuts(), 'Il terzo clic consecutivo fa cadere le noci');
+
+const painted = [];
+const brush = {
+  save() {}, restore() {}, rotate() {}, fill() {}, stroke() {}, ellipse() {}, beginPath() {}, moveTo() {},
+  arc(x, y) { painted.push(['goccia', x, y]); },
+  translate(x, y) { painted.push(['cocco', x, y]); },
+  lineTo(x, y) { painted.push(['onda', x, y]); },
+};
+const effects = {palms: 2, interactiveEffects: 1, brightness: 100};
+const drawCoconuts = elapsed => drawPalmCoconuts(brush, 1.251 + elapsed, effects, {});
+assert(drawCoconuts(.03));
+const initialY = painted.find(entry => entry[0] === 'cocco')[2];
+painted.length = 0;
+assert(drawCoconuts(.25));
+assert(painted.some(([kind, , y]) => kind === 'cocco' && y > initialY + 9), 'La caduta avanza per gravità');
+painted.length = 0;
+assert(drawCoconuts(.63));
+assert(painted.some(([kind]) => kind === 'goccia'), 'L’impatto in acqua produce gocce');
+assert(painted.some(([kind]) => kind === 'onda'), 'L’impatto in acqua produce un’onda');
+assert(painted.filter(([kind]) => kind === 'onda').every(([, x]) => x > 414), 'Le onde della caduta si fermano sulla riva');
+assert(painted.some(([kind, x]) => kind === 'cocco' && x < 414), 'Una noce si posa sulla sabbia');
+assert(!drawCoconuts(2) && !hasPalmCoconuts(), 'Gestione e disegno terminano con la dissolvenza');
+
+context.mulberry32 = seed => () => {
+  seed = (1664525 * seed + 1013904223) >>> 0;
+  return seed / 2 ** 32;
+};
+context.sampleArr = (_, x) => x - 640;
+context.worldClear = (x, y, radius) => y + radius <= 280 || y - radius >= 340;
+const planned = chooseMaldivesPalms();
+assert(planned.length >= 2 && planned[0].x > 616, 'La prima palma può stare vicino all’acqua');
+assert(planned.some(palm => palm.x <= 616), 'Altre palme decorano la spiaggia interna');
+
+console.log('Palme: chioma intera, radice ferma, ombre, tre clic consecutivi, caduta, schizzi e posizione sulla costa verificati.');

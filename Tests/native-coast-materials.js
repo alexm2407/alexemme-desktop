@@ -15,10 +15,10 @@ emit('deskland:icons', [
 ]);
 await sleep(250);
 for (let retry = 0; retry < 12 && curMix < 0.9999; retry++) await sleep(190);
-check(canRender && basePass && lighting, 'Lo shader costiero non è pronto.');
+check(canRender && basePass && lighting && materialStrength === 1, 'Lo shader costiero non è pronto.');
 setSuspended(true);
 
-const reducedSource = FS.replace('col = coastalStones(col, p, s, g2);', 'col = col;');
+const reducedSource = FS.replace('col = coastalStones(col, p, s);', 'col = col;');
 check(reducedSource !== FS, 'La prova non ha trovato le rocce nel passaggio costiero.');
 const smoothCoast = makePass(reducedSource);
 function pixels(pass) {

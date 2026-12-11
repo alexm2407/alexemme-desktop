@@ -64,20 +64,30 @@ struct WallpaperLibrary {
     ]
 
     private let folder: URL
+    private let bundledCoast: URL?
     private let fileManager = FileManager.default
 
     init(folder: URL = URL.applicationSupportDirectory
-        .appendingPathComponent("AlexEmme Desktop/Wallpapers", isDirectory: true)) {
+        .appendingPathComponent("AlexEmme Desktop/Wallpapers", isDirectory: true),
+         bundledCoast: URL? = Bundle.main.url(forResource: "costa-fotografica", withExtension: "jpg", subdirectory: "theme/assets")) {
         self.folder = folder
+        self.bundledCoast = bundledCoast
     }
 
     func wallpapers() -> [ImportedWallpaper] {
         let entries = (try? fileManager.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
         )) ?? []
-        return entries.compactMap(load).sorted {
+        let imported = entries.compactMap(load).sorted {
             $0.manifest.name.localizedStandardCompare($1.manifest.name) == .orderedAscending
         }
+        guard let bundledCoast, fileManager.isReadableFile(atPath: bundledCoast.path) else { return imported }
+        let coast = ImportedWallpaper(
+            id: "costa-fotografica",
+            manifest: .init(version: 1, name: "Costa fotografica", image: bundledCoast.lastPathComponent),
+            media: .init(image: bundledCoast, mimeType: "image/jpeg", poster: nil)
+        )
+        return [coast] + imported
     }
 
     func importWallpaper(from selection: URL) throws -> ImportedWallpaper {

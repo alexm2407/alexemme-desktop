@@ -26,7 +26,7 @@
     -3.2, 24.5, -6.4, 25.9, -8, 24.1, -10.6, 22.4, -12.7, 20.3, -14.1, 17.7, -12.7, 8.6, -6.6, 0];
   const species = [
     { type: 'boat', enabled: 'sailboats', count: 'sailboatCount', speed: 'sailboatSpeed',
-      initial: 3, limit: 8, radius: 25, low: -Infinity, high: -30, length: 225, rate: 10 },
+      initial: 3, limit: 8, radius: 25, low: -Infinity, high: -30, length: 225, rate: 12.5 },
     { type: 'walker', enabled: 'walkers', count: 'walkerCount', speed: 'walkerSpeed',
       initial: 3, limit: 10, radius: 14, low: 17, high: Infinity, length: 130, rate: 15 },
     { type: 'crab', enabled: 'crabs', count: 'crabCount', speed: 'crabSpeed',
@@ -458,6 +458,7 @@
     let pointer = null;
     let beacon = null;
     let movers = [];
+    let groundSpawnPoints = [];
     let walkNavigation = [];
     let pelicans = [];
     let drawn = [];
@@ -498,9 +499,8 @@
         && rectangle.y < y + 7 && rectangle.y + rectangle.height > y - 70);
     }
 
-    function routeFits(route, type, low = type.low) {
+    function routeFits(route, type, low = type.low, clearance = type.radius + 5) {
       const count = Math.ceil(route.length / 9);
-      const clearance = type.radius + 5;
       for (let step = 0; step <= count; step++) {
         const distance = (step / count - 0.5) * route.length;
         if (!inHabitat(route.x + distance * route.dx, route.y + distance * route.dy,
@@ -715,7 +715,7 @@
             + Math.abs(point.y / height - 0.63) * 48;
           if (score < best) {
             best = score;
-            beacon = { ...point, type: { type: 'lighthouse', radius: 16 } };
+            beacon = { ...point, angle: -0.27, direction: 1, type: { type: 'lighthouse', radius: 16 } };
           }
         }
       }
@@ -763,6 +763,7 @@
           movers.push(item);
         }
       }
+      groundSpawnPoints = movers.some(item => item.type.type !== 'boat') ? candidatePoints() : [];
       syncPelicans(settings, candidatePoints);
       setRabbitHabitat(settings, candidatePoints, changedSeed);
       alligators?.layout(environment, candidatePoints(), seed);
@@ -1223,7 +1224,7 @@
 
     function clickPose(item, time, effects) {
       if (!effects || item.clickedAt == null) return 0;
-      const duration = item.type.type === 'lighthouse' ? 1.25 : 0.83;
+      const duration = item.type.type === 'lighthouse' ? 1.7 : 0.83;
       const age = (time - item.clickedAt) / duration;
       return age >= 1 ? 0 : ramp(0, 0.26, age) * (1 - ramp(0.40, 1, age));
     }
@@ -1244,7 +1245,7 @@
       const depth = terrain(x, y);
       if (depth < item.type.low || depth > surge.runup + 10) return null;
       item.waveExposed ??= window.BeachSurge.coastExposed(terrain, x, y, depth);
-      return item.waveExposed ? { x, y, direction: null, nextTurn: 0, covered: 0 } : null;
+      return item.waveExposed ? { x, y, homeX: x, homeY: y, direction: null, nextTurn: 0, covered: 0 } : null;
     }
 
     function retreatToRoute(item, escape, x, y, time, delta, clear) {
@@ -1265,6 +1266,33 @@
       }
     }
 
+    function respawnGroundActor(item, location, time) {
+      const { type } = item;
+      const count = groundSpawnPoints.length;
+      const first = Math.floor(Math.random() * count);
+      const gapRequired = Math.max(8, 55 - Math.max(0, time - location.recededAt - 5) * 7);
+      for (let attempt = 0; attempt < Math.min(96, count); attempt++) {
+        const point = groundSpawnPoints[(first + attempt) % count];
+        const gap = Math.hypot(point.x - location.x, point.y - location.y);
+        const recent = Math.hypot(point.x - location.homeX, point.y - location.homeY);
+        if (Math.min(gap, recent) < gapRequired || !inHabitat(point.x, point.y, type, terrain)) continue;
+        if (movers.some(other => other !== item && other.escape?.lostAt == null
+          && Math.hypot(other.x - point.x, other.y - point.y) < type.radius + other.type.radius + 12)) continue;
+        const route = findRoute(type, [point], [], 0) || findRoute({ ...type, length: 19 }, [point], [], 0);
+        if (!route) continue;
+        const phase = Math.random() < 0.5 ? Math.PI / 2 : 3 * Math.PI / 2;
+        Object.assign(item, { route, phase, x: point.x, y: point.y,
+          escape: null, returnedAt: time, previousGround: null, waveExposed: undefined,
+          routeOpacity: 1, groundAppearedAt: null, reactX: 0, reactY: 0 });
+        if (type.type === 'walker') {
+          item.patrol = { x: point.x, y: point.y, nextPlan: time + 0.4,
+            path: [], direction: item.patrol?.direction ?? item.variant };
+        }
+        return true;
+      }
+      return false;
+    }
+
     function groundWave(item, x, y, time, delta, surge) {
       if (!surge && !item.escape) {
         item.waveExposed = undefined;
@@ -1281,10 +1309,10 @@
         item.waveOpacity = Math.max(0, 1 - (time - escape.lostAt) / 1.1);
         item.sink = (1 - item.waveOpacity) * 3;
         if (!surge) escape.recededAt ??= time;
-        if (escape.recededAt != null && time - escape.recededAt > 2.4 + item.variant * 0.6) {
-          item.escape = null;
-          item.returnedAt = time;
-          return;
+        if (!surge && escape.recededAt != null && time - escape.recededAt > 2.4 + item.variant * 0.6
+          && time >= (escape.nextSpawnCheck ?? 0)) {
+          escape.nextSpawnCheck = time + 1.2;
+          if (respawnGroundActor(item, escape, time)) return false;
         }
       } else if (!surge) {
         retreatToRoute(item, escape, x, y, time, delta, clear);
@@ -1315,7 +1343,30 @@
       return item.waveOpacity > 0 && clear(item.x, item.y);
     }
 
-    function boatDrift(item, delta, surge) {
+    function rejoinBoat(item, wave, time) {
+      const { type, route } = item;
+      const along = Math.cos(item.phase) * route.length / 2;
+      const across = Math.sin(item.phase) * 3.5;
+      const oldX = route.x + route.dx * along - route.dy * across;
+      const oldY = route.y + route.dy * along + route.dx * across;
+      if (Math.hypot(oldX - wave.x, oldY - wave.y) < 1.5 && inHabitat(oldX, oldY, type, terrain)) return true;
+      if (time < (wave.nextBerthCheck ?? 0)) return false;
+      wave.nextBerthCheck = time + 0.8;
+      for (const length of [type.length * 0.74, type.length * 0.41, 30, 12]) {
+        for (const offset of [0, -0.55, 0.55, -1.05, 1.05, -Math.PI / 2, Math.PI / 2, Math.PI]) {
+          const direction = wave.heading + offset;
+          const dx = Math.cos(direction), dy = Math.sin(direction);
+          const candidate = { x: wave.x + dx * length / 2, y: wave.y + dy * length / 2, length, dx, dy };
+          if (!routeFits(candidate, type, type.low, type.radius)) continue;
+          item.route = candidate;
+          item.phase = Math.PI;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function boatDrift(item, time, delta, surge) {
       const wave = item.waveDrift;
       const clear = (x, y) => open(x, y, item.type.radius);
       window.BeachSurge.carry(wave, surge, delta, terrain, clear);
@@ -1323,7 +1374,7 @@
       item.y = wave.y;
       const forward = Math.cos(wave.heading);
       if (Math.abs(forward) > 0.16) item.facing = Math.sign(forward);
-      if (wave.done) item.waveDrift = null;
+      if (wave.done && rejoinBoat(item, wave, time)) item.waveDrift = null;
       return clear(item.x, item.y);
     }
 
@@ -1332,7 +1383,7 @@
       const isBoat = type.type === 'boat';
       if (isBoat && item.waveDrift) {
         item.clickPose = clickPose(item, time, Number(settings.interactiveEffects ?? 1) !== 0);
-        return boatDrift(item, delta, surge);
+        return boatDrift(item, time, delta, surge);
       }
       const speed = fraction(settings[type.speed], 50);
       const turning = -Math.sin(item.phase);
@@ -1381,7 +1432,7 @@
         else if (item.waveProbe !== Math.floor(surge.progress * 18)
           && window.BeachSurge.intercepts(surge, terrain(boatX, boatY))) {
           item.waveProbe = Math.floor(surge.progress * 18);
-          const wave = window.BeachSurge.capture(surge, boatX, boatY, terrain, (px, py) => open(px, py, type.radius), -31);
+          const wave = window.BeachSurge.capture(surge, boatX, boatY, terrain, (px, py) => open(px, py, type.radius), -31, 29);
           if (wave) {
             const forward = -Math.sin(item.phase) * route.length / 2;
             const lateral = Math.cos(item.phase) * acrossReach;
@@ -1389,7 +1440,7 @@
             const dy = route.dy * forward + route.dx * lateral;
             wave.heading = Math.atan2(dy, dx);
             item.waveDrift = wave;
-            return boatDrift(item, delta, surge);
+            return boatDrift(item, time, delta, surge);
           }
         }
       } else if (type.type === 'crab' && item.clickPose) {
@@ -1459,7 +1510,7 @@
       ctx.stroke();
     }
 
-    function draw(time, settings, lighting, tsunamiProgress = -1, surge = null, aerial = []) {
+    function draw(time, settings, lighting, tsunamiProgress = -1, surge = null, aerial = [], marine = null) {
       if (!surge && tsunamiProgress > 0) {
         surge = window.BeachSurge?.at(tsunamiProgress, settings.sigma, number(settings.tsunamiIntensity, 75), width, height);
       }
@@ -1468,9 +1519,11 @@
       const effects = Number(settings.interactiveEffects ?? 1) !== 0;
       if (!effects) ripples.length = 0;
       if (hasPaint) ctx.clearRect(0, 0, width, height);
-      hasPaint = false;
-      if (!movers.length && !pelicans.length && !beacon && !ripples.length && !rabbitHomes.length && !alligators && !aerial.length) return;
       const brightness = fraction(settings.brightness, 100);
+      hasPaint = marine?.draw(ctx, lighting, brightness) ?? false;
+      const coconuts = typeof hasPalmCoconuts === 'function' && hasPalmCoconuts();
+      if (!movers.length && !pelicans.length && !beacon && !ripples.length && !rabbitHomes.length &&
+          !alligators && !aerial.length && !coconuts) return;
       tint(lighting, brightness);
       for (const bird of aerial) {
         if (bird.x < -54 || bird.x > width + 20 || bird.y < -75 || bird.y > height + 20) continue;
@@ -1492,6 +1545,7 @@
         ring(ripple.x, ripple.y, size - 5, size > 10 ? fade * 0.18 * brightness : 0, ringSegments);
         hasPaint = true;
       }
+      if (coconuts) hasPaint = drawPalmCoconuts(ctx, time, settings, lighting) || hasPaint;
 
       let glow = ((lighting.night || 0) + (lighting.sunset || 0) * 0.44 + (lighting.dawn || 0) * 0.25)
         * fraction(settings.lighthouseIntensity, 65) * brightness;
@@ -1511,9 +1565,12 @@
           }
         }
         glow = Math.max(glow, (signal * 0.56 + alarm * 0.56) * brightness);
+        const steadyRate = fraction(settings.lighthouseSpeed) * 0.87;
         if (glow > 0.018) {
-          const rate = fraction(settings.lighthouseSpeed) * 0.87 + signal * 1.6 + alarm;
-          beacon.angle = ((beacon.angle ?? -0.27) + delta * rate) % tau;
+          const targetRate = beacon.direction * (steadyRate + signal * 1.6 + alarm);
+          beacon.rate ??= steadyRate;
+          beacon.rate += (targetRate - beacon.rate) * (1 - Math.exp(-delta * 9));
+          beacon.angle = (beacon.angle + delta * beacon.rate) % tau;
           drawBeam(ctx, beacon, beacon.angle, clamp(width * 0.28, 155, 480), glow);
         }
         litBeacon = beacon;
@@ -1630,7 +1687,10 @@
         return () => {
           if (!drawn.includes(item) || item.escape?.lostAt != null || (item.waveOpacity ?? 1) < 0.4) return false;
           if (item.type.type === 'alligator') return alligators?.click(item, lastTime) ?? false;
-          if (item.type.type === 'rabbit') startleRabbit(item, x, y);
+          if (item === beacon) {
+            item.direction *= -1;
+            item.clickedAt = lastTime;
+          } else if (item.type.type === 'rabbit') startleRabbit(item, x, y);
           else if (item.clickedAt == null || lastTime - item.clickedAt > 0.95) {
             item.clickedAt = lastTime;
             item.clickSide = Math.sign(x - item.x) || item.facing || 1;

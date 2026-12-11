@@ -89,6 +89,7 @@ struct WallpaperChoice: Identifiable {
 @MainActor
 final class SettingsStore: ObservableObject {
     static let generalID = "Generale"
+    static let guideID = "Guida"
     private static let preferenceKey = "theme.AlexEmmeBeach.preferences"
     private static let finderKey = "desktop.readFinderIcons"
     private static let autoPauseKey = "desktop.pauseWhenCovered"
@@ -178,6 +179,10 @@ final class SettingsStore: ObservableObject {
 
     func showFinderSettings() {
         selectedSection = Self.generalID
+    }
+
+    func showGuide() {
+        selectedSection = Self.guideID
     }
 
     func showTimerSettings() {
@@ -278,6 +283,33 @@ struct DesktopSettingsView: View {
 
     private let sectionSymbols = ["slider.horizontal.3", "sun.max", "water.waves", "beach.umbrella",
                                   "sailboat", "hare", "clock"]
+    private static let guideSections: [(title: String, paragraphs: [String])] = [
+        ("Usa lo sfondo sulla Scrivania", [
+            "AlexEmme Maree trasforma lo sfondo del Mac in una scena animata. Apri il menu con l’icona delle onde nella barra dei menu per scegliere uno sfondo, mettere in pausa l’animazione o aprire le impostazioni.",
+            "Mostra la Scrivania con il gesto del trackpad o con la scorciatoia di macOS, poi fai clic direttamente sullo sfondo. Se il clic richiama le finestre, apri Impostazioni di Sistema → Scrivania e Dock. Per «Fai clic sullo sfondo per mostrare la scrivania», scegli «Solo in Stage Manager» e tieni Stage Manager disattivato."
+        ]),
+        ("Interagisci con la spiaggia", [
+            "Nel tema AlexEmme Beach, attiva «Effetti del puntatore» in «Preset e prestazioni». Fai clic sul mare per creare increspature o su un oggetto, anche sulla sua ombra visibile, per vedere la sua reazione. Per gli uccelli puoi attivare «Reazione degli uccelli al clic» in «Animali e passeggiatori».",
+            "Un clic sulla palma fa oscillare le fronde e la loro ombra. Tre clic rapidi consecutivi sulla stessa palma fanno cadere le noci di cocco. Se cadono in mare, vedrai schizzi e cerchi sull’acqua. Un clic sul faro inverte il senso di rotazione della luce.",
+            "I conigli si incontrano e si riproducono. Quando la colonia raggiunge il massimo impostato, fino a 15 esemplari, torna gradualmente a due. Vicino alla riva puoi vedere i granchi e le razze. Al largo puoi scorgere pinne di squalo e pesci che saltano."
+        ]),
+        ("Regola lo tsunami", [
+            "Apri «Mare e onde» per accendere o spegnere «Effetto Tsunami» e cambiare l’intervallo. Quando l’effetto è attivo, passano 5 minuti di animazione tra un’onda e la successiva con l’impostazione iniziale. Puoi scegliere da 42 secondi a un’ora.",
+            "L’onda spinge a riva gli oggetti in mare che incontra. Quelli trascinati svaniscono e altri ricompaiono in punti diversi. Sulla terra possono soccombere solo gli animali e i personaggi raggiunti dall’acqua vicino alla riva."
+        ]),
+        ("Crea isole e cambia tema", [
+            "Nel tema AlexEmme Beach la costa segue le icone e i widget della Scrivania, come Calendario e Meteo. In «Generale», attiva «Adatta la costa alle icone del Finder» e autorizza Finder se macOS chiede il permesso. Le icone vicine possono condividere la stessa isola.",
+            "Per aggiungere uno sfondo, scegli «Sfondi» → «Importa temi o sfondi…» dal menu. Puoi importare immagini PNG, JPEG, GIF o WebP, un file di tema o una cartella con un file theme.json. Scegli poi il nome del tema dal menu «Sfondi» o da «Tema attivo» in «Generale». Scegli «Costa fotografica» per una vista aerea statica con orologio e timer."
+        ]),
+        ("Imposta il timer di concentrazione", [
+            "Il timer alterna sessioni di lavoro e pause. Puoi avviarlo, metterlo in pausa, riprenderlo o azzerarlo dal widget o dal menu «Timer di concentrazione».",
+            "In «Orologio e timer» puoi cambiare la durata della sessione e delle pause. Le nuove durate valgono dalla fase successiva o subito dopo aver premuto «Azzera»."
+        ]),
+        ("Riduci il carico sul Mac", [
+            "In «Generale», lascia attiva la sospensione automatica per fermare l’animazione quando una finestra copre lo schermo. L’animazione riprende quando torni alla Scrivania.",
+            "Per ridurre il carico anche mentre lo sfondo è visibile, scegli «Bassa» in «Preset e prestazioni» → «Qualità grafica». Puoi fermare o riattivare lo sfondo dal menu nella barra dei menu. Se la scena rimane ferma dopo aver ripreso l’animazione, scegli «Ricarica sfondo»."
+        ])
+    ]
 
     var body: some View {
         NavigationSplitView {
@@ -288,12 +320,16 @@ struct DesktopSettingsView: View {
                     Label(group.name, systemImage: sectionSymbols.indices.contains(index) ? sectionSymbols[index] : "slider.horizontal.3")
                         .tag(group.id)
                 }
+                Label(SettingsStore.guideID, systemImage: "book.closed")
+                    .tag(SettingsStore.guideID)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 250)
         } detail: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if let group = settings.manifest.groups.first(where: { $0.id == settings.selectedSection }) {
+                    if settings.selectedSection == SettingsStore.guideID {
+                        guide
+                    } else if let group = settings.manifest.groups.first(where: { $0.id == settings.selectedSection }) {
                         Text(group.name).font(.title2.weight(.semibold))
                         let durations = group.params.filter(\.isTimerDuration)
                         let otherParameters = group.params.filter { !$0.isTimerDuration }
@@ -323,6 +359,24 @@ struct DesktopSettingsView: View {
             Button("Ripristina", role: .destructive) { settings.resetAppearance() }
             Button("Annulla", role: .cancel) {}
         }
+    }
+
+    private var guide: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Text("Guida ad AlexEmme Maree").font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Self.guideSections, id: \.title) { section in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(section.title).font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(section.paragraphs, id: \.self) { paragraph in
+                        Text(paragraph)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .textSelection(.enabled)
     }
 
     private var general: some View {
@@ -363,7 +417,7 @@ struct DesktopSettingsView: View {
                     Toggle("Sospendi l’animazione quando una finestra copre lo schermo", isOn: Binding(
                         get: { settings.automaticPause }, set: settings.setAutomaticPause
                     ))
-                    Text("Per lasciare le finestre nascoste quando fai clic sullo sfondo, apri Scrivania e Dock nelle Impostazioni di Sistema e scegli Solo in Stage Manager per il clic sullo sfondo. Stage Manager deve essere spento.")
+                    Text("L’animazione riprende da sola quando torni alla Scrivania.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -405,8 +459,9 @@ struct DesktopSettingsView: View {
                 .pickerStyle(.menu)
             } else if let minimum = parameter.minimum, let maximum = parameter.maximum,
                       let step = parameter.step, minimum < maximum, step > 0 {
-                if parameter.isTimerDuration {
-                    durationRow(parameter, range: Int(minimum)...Int(maximum), value: binding)
+                if parameter.isTimerDuration || parameter.key == "tsunamiInterval" {
+                    durationRow(parameter, range: Int(minimum)...Int(maximum), value: binding,
+                                inSeconds: !parameter.isTimerDuration)
                 } else {
                     HStack {
                         Text(parameter.label)
@@ -430,19 +485,20 @@ struct DesktopSettingsView: View {
         }
     }
 
-    private func durationRow(_ parameter: ThemeParameter, range: ClosedRange<Int>, value: Binding<Double>) -> some View {
-        let minutes = Binding(get: { Int(value.wrappedValue.rounded()) }, set: { value.wrappedValue = Double($0) })
+    private func durationRow(_ parameter: ThemeParameter, range: ClosedRange<Int>, value: Binding<Double>,
+                             inSeconds: Bool) -> some View {
+        let duration = Binding(get: { Int(value.wrappedValue.rounded()) }, set: { value.wrappedValue = Double($0) })
         return HStack {
             Text(parameter.label)
             Spacer()
-            TextField(parameter.label, value: minutes, format: .number.grouping(.never))
+            TextField(parameter.label, value: duration, format: .number.grouping(.never))
                 .labelsHidden()
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
-                .frame(width: 52)
-                .accessibilityLabel("\(parameter.label) in minuti")
-            Text("min").foregroundStyle(.secondary)
-            Stepper(parameter.label, value: minutes, in: range)
+                .frame(width: 58)
+                .accessibilityLabel(inSeconds ? "\(parameter.label) in secondi" : "\(parameter.label) in minuti")
+            Text(inSeconds ? "s" : "min").foregroundStyle(.secondary)
+            Stepper(parameter.label, value: duration, in: range)
                 .labelsHidden()
         }
     }

@@ -19,12 +19,18 @@ const palmStill = [0, 0];
 const palmShadowScaleX = .85;
 const palmShadowScaleY = .50;
 const palmShadowSkew = .08;
+const palmClickGap = 650;
+const palmClickSpan = 1150;
+const coconutGravity = 345;
+const maximumCoconuts = 12;
+const palmCoconuts = [];
 const beachPalmImages = BEACH_PALM_STYLES.map(style => {
   const image = new Image();
-  image.src = window.alexemmePalmURLs?.[style.file] ?? 'assets/' + style.file;
+  if (!window.alexemmeWallpaper) image.src = window.alexemmePalmURLs?.[style.file] ?? 'assets/' + style.file;
   return image;
 });
 let beachPalmsScene = null;
+let palmClickSequence = null;
 const BEACH_PALM_VS = `#version 300 es
 precision highp float;
 uniform vec2 uRes;
@@ -222,19 +228,166 @@ function findPalmAt(x, y, shadowOnly = false) {
   return null;
 }
 
-function rustlePalm(hit) {
+function resetPalmClicks() {
+  palmClickSequence = null;
+}
+
+function rustlePalm(hit, clickedAt = typeof performance === 'undefined' ? beachPalmsScene?.previous : performance.now()) {
   if (!hit) return false;
   const {palm, localX} = hit;
   if (!beachPalmsScene?.palms.includes(palm) || palm.retiring || palm.opacity < .1) return false;
+  const crownX = BEACH_PALM_STYLES[palm.variant].crown[0];
   if (!palm.rustle) {
-    const crownX = BEACH_PALM_STYLES[palm.variant].crown[0];
     palm.rustle = {start: beachPalmsScene.previous, direction: localX > crownX ? -1 : 1};
+  }
+  const sequence = palmClickSequence;
+  if (sequence?.palm !== palm || clickedAt - sequence.last > palmClickGap || clickedAt - sequence.first > palmClickSpan) {
+    palmClickSequence = {palm, first: clickedAt, last: clickedAt, count: 1};
+  } else {
+    sequence.last = clickedAt;
+    if (++sequence.count === 3) {
+      resetPalmClicks();
+      dropPalmCoconuts(palm, beachPalmsScene.previous / 1000);
+    }
   }
   return true;
 }
 
-function clickPalm(x, y) {
-  return rustlePalm(findPalmAt(x, y) || findPalmAt(x, y, true));
+function clickPalm(x, y, clickedAt) {
+  const hit = findPalmAt(x, y) || findPalmAt(x, y, true);
+  if (!hit) resetPalmClicks();
+  return rustlePalm(hit, clickedAt);
+}
+
+function dropPalmCoconuts(palm, start) {
+  const crown = BEACH_PALM_STYLES[palm.variant].crown;
+  const wind = palm.lastWind || palmStill;
+  const angle = Math.sin(start * .65 + palm.variant * 2) * .008;
+  const cosine = Math.cos(angle), sine = Math.sin(angle);
+  const seaX = curS(palm.x + 8, palm.y) - curS(palm.x - 8, palm.y);
+  const seaY = curS(palm.x, palm.y + 8) - curS(palm.x, palm.y - 8);
+  const gradient = Math.hypot(seaX, seaY);
+  const shore = curS(palm.x, palm.y);
+  const nearWater = shore > -25 && gradient > .2;
+
+  for (let index = 0; index < 3 && palmCoconuts.length < maximumCoconuts; index++) {
+    const localX = crown[0] + (index - 1) * 7;
+    const localY = crown[1] + 8 + Math.random() * 5;
+    const [bendX, bendY] = palmBend(localX, localY, wind, crown);
+    const trunkX = (localX + bendX) * palm.mirror;
+    const trunkY = localY + bendY;
+    const x = palm.x + (trunkX * cosine - trunkY * sine) * palm.scale;
+    const y = palm.y + (Math.random() - .5) * 6;
+    const height = Math.max(12, y - (palm.y + (trunkX * sine + trunkY * cosine) * palm.scale));
+    const fall = Math.sqrt(2 * height / coconutGravity);
+    // Two coconuts from a palm at the shoreline can roll toward the sea.
+    const outward = nearWater && index !== 1 ? -shore + 8 + Math.random() * 7 : 0;
+    const landX = outward ? palm.x + seaX / gradient * outward : x + (index - 1) * 8 + wind[0] * palm.scale;
+    const landY = outward ? palm.y + seaY / gradient * outward : y + 2 + Math.random() * 7;
+    const radius = Math.max(2.35, palm.scale * (4.8 + Math.random() * 1.15));
+    palmCoconuts.push({
+      start: start + index * .085, x, y, height, landX, landY, fall, radius,
+      spin: (index === 0 ? -1 : 1) * (4 + Math.random() * 3)
+    });
+  }
+}
+
+function hasPalmCoconuts() {
+  return palmCoconuts.length > 0;
+}
+
+function paintCoconutRing(ctx, x, y, radius, alpha) {
+  if (alpha <= 0) return;
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  let adjoining = false;
+  for (let step = 0; step <= 16; step++) {
+    const angle = step * Math.PI / 8;
+    const px = x + Math.cos(angle) * radius;
+    const py = y + Math.sin(angle) * radius * .53;
+    const clear = curS(px, py) > .5 && worldClear(px, py, 1);
+    if (clear) {
+      if (adjoining) ctx.lineTo(px, py);
+      else ctx.moveTo(px, py);
+    }
+    adjoining = clear;
+  }
+  ctx.stroke();
+}
+
+function paintCoconutSplash(ctx, x, y, age, light) {
+  const fade = 1 - age / .84;
+  ctx.strokeStyle = '#d8fcf3';
+  ctx.lineWidth = .85;
+  paintCoconutRing(ctx, x, y, 2.8 + age * 23, fade * .78 * light);
+  if (age > .13) paintCoconutRing(ctx, x, y, 1.8 + (age - .13) * 19, fade * .42 * light);
+
+  if (age >= .32) return;
+  ctx.fillStyle = '#e9fcf2';
+  ctx.globalAlpha = (1 - age / .32) * light;
+  ctx.beginPath();
+  for (let drop = -2; drop <= 2; drop++) {
+    const px = x + drop * (1.3 + age * 20);
+    const py = y + age * (140 * age - 39 - (2 - Math.abs(drop)) * 14);
+    const size = drop % 2 ? .72 : 1.12;
+    if (!worldClear(px, py, 2)) continue;
+    ctx.moveTo(px + size, py);
+    ctx.arc(px, py, size, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
+
+function drawPalmCoconuts(ctx, time, settings, lighting) {
+  if (!settings.palms || !settings.interactiveEffects) palmCoconuts.length = 0;
+  if (!palmCoconuts.length) return false;
+  const light = Math.max(.18, Math.min(1, (settings.brightness ?? 100) / 100 * (1 - (lighting?.night || 0) * .52)));
+  let painted = false;
+  for (let index = palmCoconuts.length - 1; index >= 0; index--) {
+    const coconut = palmCoconuts[index];
+    const {x, y, fall, landX, landY, height, radius, spin} = coconut;
+    const age = time - coconut.start;
+    if (age < 0) continue;
+    const impact = age - fall;
+    if (impact >= 0) coconut.wet ??= curS(landX, landY) > 0;
+    if (impact >= (coconut.wet ? .84 : 1.4)) {
+      palmCoconuts.splice(index, 1);
+      continue;
+    }
+    const progress = Math.min(1, age / fall);
+    const groundX = x + (landX - x) * progress;
+    const groundY = y + (landY - y) * progress;
+    const altitude = impact < 0 ? Math.max(0, height - coconutGravity * age * age / 2)
+      : Math.max(0, impact * coconutGravity * (fall * .21 - impact / 2));
+    if (!worldClear(groundX, groundY - altitude, 5)) continue;
+    ctx.save();
+    if (coconut.wet) {
+      paintCoconutSplash(ctx, groundX, groundY, impact, light);
+    } else {
+      const opacity = 1 - Math.max(0, impact - .72) / .68;
+      if (worldClear(groundX, groundY, 4)) {
+        ctx.fillStyle = '#222a1e';
+        ctx.globalAlpha = opacity * (.23 - Math.min(.13, altitude * .003));
+        ctx.beginPath();
+        ctx.ellipse(groundX + 1.2, groundY + 1.5, radius * 1.25, radius * .52, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = opacity * light;
+      ctx.translate(groundX, groundY - altitude - radius * .72);
+      ctx.rotate(Math.min(age, fall + .17) * spin);
+      ctx.fillStyle = '#724822';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, radius, radius * .78, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d3a462';
+      ctx.lineWidth = .8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, radius * .72, radius * .55, 0, Math.PI, Math.PI * 1.76);
+      ctx.stroke();
+    }
+    ctx.restore();
+    painted = true;
+  }
+  return painted;
 }
 
 function beachPalmClear(x, y, radius) {
@@ -245,27 +398,29 @@ function chooseMaldivesPalms() {
   for (let i = order.length - 1; i > 0; i--) {const j = Math.floor(random() * (i + 1));[order[i], order[j]] = [order[j], order[i]];}
   const styleRandom = mulberry32((seed ^ 0x6ac309) >>> 0);
   while (order.length < 10) order.push(Math.floor(styleRandom() * BEACH_PALM_STYLES.length));
-  // 在整片合适的沙地中均匀抽选，不偏向同一条等距岸线；固定种子避免每帧跳动。
   for (const variant of order) {
-    const style = BEACH_PALM_STYLES[variant], spacing = (76 + random() * 46) * (1.45 - P.decorationDensity / 100);let selected = null;
-    // 只尝试正常尺寸；沙地或图标间距不足时省略这棵树，不缩成迷你树。
-    for (const baseScale of [.62]) {
-      const scale = baseScale * .80 * (style.size || 1);
-      const radius = style.radius * scale, offsetX = random() * 13, offsetY = random() * 13;let best = null, candidates = 0;
-      for (let y = 100 * scale + offsetY; y < H - 55 * scale; y += 13) for (let x = radius + 5 + offsetX; x < W - radius - 5; x += 13) {
-        const shore = sampleArr(FB.s, x, y);
-        if (shore > -25 || shore < -58) continue;
-        if (chosen.some(q => Math.hypot(q.x - x, q.y - y) < spacing)) continue;
-        // 弯干款以根部为轴翻转，弯曲方向跟随岸线朝向海水；不旋转树的竖直视角。
-        const seaX = style.faceSea ? sampleArr(FB.s, x + 8, y) - sampleArr(FB.s, x - 8, y) : 0;
-        const mirror = style.faceSea && seaX * style.crown[0] < 0 ? -1 : 1;
-        const crown = {x: x + style.crown[0] * scale * mirror, y: y + style.crown[1] * scale};
-        if (crown.x < radius + 3 || crown.x > W - radius - 3) continue;
-        if (crown.y < radius + 3 || !beachPalmClear(x, y - 16 * scale, 10 * scale) || !beachPalmClear(crown.x, crown.y, radius)) continue;
-        if (random() < 1 / ++candidates) best = {x, y, scale, variant, mirror, opacity: 0, retiring: false};
+    const style = BEACH_PALM_STYLES[variant], spacing = (76 + random() * 46) * (1.45 - P.decorationDensity / 100);
+    const scale = .496 * (style.size || 1), radius = style.radius * scale;
+    const offsetX = random() * 13, offsetY = random() * 13;
+    const prefersShore = chosen.length % 3 === 0;
+    let coastal = null, coastalCount = 0, inland = null, inlandCount = 0;
+    for (let y = 100 * scale + offsetY; y < H - 55 * scale; y += 13) for (let x = radius + 5 + offsetX; x < W - radius - 5; x += 13) {
+      const shore = sampleArr(FB.s, x, y);
+      if (shore > -8 || shore < -58 || (!prefersShore && shore > -24)) continue;
+      if (chosen.some(q => Math.hypot(q.x - x, q.y - y) < spacing)) continue;
+      // Curved trunks face the water without rotating the upright silhouette.
+      const seaX = style.faceSea ? sampleArr(FB.s, x + 8, y) - sampleArr(FB.s, x - 8, y) : 0;
+      const mirror = style.faceSea && seaX * style.crown[0] < 0 ? -1 : 1;
+      const crownX = x + style.crown[0] * scale * mirror, crownY = y + style.crown[1] * scale;
+      if (crownX < radius + 3 || crownX > W - radius - 3 || crownY < radius + 3) continue;
+      if (!beachPalmClear(x, y - 16 * scale, 10 * scale) || !beachPalmClear(crownX, crownY, radius)) continue;
+      if (shore > -24) {
+        if (random() < 1 / ++coastalCount) coastal = {x, y, scale, variant, mirror};
+      } else if (random() < 1 / ++inlandCount) {
+        inland = {x, y, scale, variant, mirror};
       }
-      if (best) {selected = best;break;}
     }
+    const selected = coastal || inland;
     if (selected) chosen.push(selected);
   }
   return chosen;

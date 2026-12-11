@@ -20,7 +20,7 @@ const defaultSettings = {
 };
 
 function fixture(flags, terrain = shoreline) {
-  let objects = [], beams = 0, ripples = 0;
+  let objects = [], beamAngles = [], ripples = 0;
   const alphaStack = [];
   const ctx = {
     globalAlpha: 1,
@@ -35,16 +35,19 @@ function fixture(flags, terrain = shoreline) {
     ellipse(x, y) { if (alphaStack.length) objects.at(-1).ellipse.push([x, y, this.globalAlpha]); },
     rotate(angle) { if (alphaStack.length) objects.at(-1).angle = angle; },
     scale() {},
-    createLinearGradient() { beams++; return { addColorStop() {} }; },
+    createLinearGradient(x, y, endX, endY) {
+      beamAngles.push(Math.atan2((endY - y) / 0.52, endX - x));
+      return { addColorStop() {} };
+    },
   };
   const settings = { ...defaultSettings, ...flags };
   const scene = BeachScenery.create({ getContext: () => ctx });
   scene.layout({ width, height, terrain, exclusions: [] }, settings);
   return {
-    draw(time, progress = -1) {
-      objects = []; beams = 0; ripples = 0;
-      scene.draw(time, settings, lighting, progress);
-      return { objects, beams, ripples };
+    draw(time, progress = -1, light = lighting) {
+      objects = []; beamAngles = []; ripples = 0;
+      scene.draw(time, settings, light, progress);
+      return { objects, beamAngles, beams: beamAngles.length, ripples };
     },
     click(x, y, choices = {}) { return scene.click(x, y, { ...settings, ...choices }); },
     cover(rectangles) { scene.setExclusions(rectangles); },
@@ -89,6 +92,22 @@ assert.equal(lighthouse.draw(0.24).beams, 1, 'Il faro emette un segnale anche di
 assert.equal(lighthouse.draw(2.2).beams, 0, 'Il faro ritorna allo stato precedente.');
 assert.equal(lighthouse.draw(2.3, 0.46).beams, 1, 'Il faro segnala l’arrivo dello tsunami.');
 
+const night = { ...lighting, night: 1 };
+const rotating = fixture({ lighthouse: 1 });
+const firstBeam = rotating.draw(0, -1, night);
+const lens = firstBeam.objects[0];
+const beamAt = time => rotating.draw(time, -1, night).beamAngles[0];
+const turn = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+const initialAngle = beamAt(1 / 30);
+assert(turn(firstBeam.beamAngles[0], initialAngle) > 0);
+assert.equal(rotating.click(lens.x, lens.y - 54), true);
+assert(Math.abs(turn(initialAngle, beamAt(2 / 30))) < 0.025, 'L’inversione mantiene la direzione istantanea del fascio.');
+for (let frame = 3; frame <= 65; frame++) beamAt(frame / 30);
+assert(turn(beamAt(66 / 30), beamAt(67 / 30)) < 0, 'Il fascio mantiene la rotazione inversa dopo il segnale.');
+assert.equal(rotating.click(lens.x, lens.y - 54), true);
+for (let frame = 68; frame <= 86; frame++) beamAt(frame / 30);
+assert(turn(beamAt(87 / 30), beamAt(88 / 30)) > 0, 'Un nuovo clic inverte nuovamente il fascio.');
+
 const incoming = fixture({ walkers: 1 });
 const firstDepth = shoreline(0, incoming.draw(0).objects[0].y);
 let escapedDepth = firstDepth;
@@ -102,7 +121,8 @@ assert(incoming.draw(6.7, 0.67).objects.length === 1, 'Il passeggiatore raggiung
 
 const plateau = (_x, y) => Math.min(y - 180, 264 - y);
 const trapped = fixture({ crabs: 1 }, plateau);
-assert.equal(trapped.draw(0).objects.length, 1);
+const originalCrab = trapped.draw(0).objects[0];
+assert(originalCrab);
 let fading = false;
 for (let frame = 1; frame <= 243; frame++) {
   const time = frame / 30;
@@ -112,7 +132,9 @@ for (let frame = 1; frame <= 243; frame++) {
 assert(fading, 'L’animale raggiunto dall’acqua scompare gradualmente.');
 assert.equal(trapped.draw(8.15, 0.815).objects.length, 0, 'L’animale sommerso non viene ridisegnato.');
 for (let frame = 245; frame <= 516; frame++) trapped.draw(frame / 30, frame < 300 ? frame / 300 : -1);
-assert.equal(trapped.draw(17.25).objects.length, 1, 'Dopo la ritirata la spiaggia si ripopola.');
+const newCrab = trapped.draw(17.25).objects[0];
+assert(newCrab && plateau(newCrab.x, newCrab.y) >= 7, 'Dopo la ritirata la spiaggia si ripopola.');
+assert(Math.hypot(newCrab.x - originalCrab.x, newCrab.y - originalCrab.y) >= 50, 'Il ricambio arriva su un tratto differente della costa.');
 
 const pond = (_x, y) => Math.max(-35, Math.min(y - 180, 264 - y));
 assert.equal(BeachSurge.coastExposed(pond, 250, 208), false);

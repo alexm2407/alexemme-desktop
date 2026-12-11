@@ -17,6 +17,7 @@ enum AlexEmmeDesktop {
 
 @MainActor
 final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private static let displayName = "AlexEmme Maree"
     private var statusItem: NSStatusItem?
     private var preferencesWindow: NSWindow?
     private var settings: SettingsStore?
@@ -31,6 +32,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     private let activationItem = NSMenuItem(title: "Disattiva sfondo", action: #selector(toggleWallpaper), keyEquivalent: "")
     private let pauseItem = NSMenuItem(title: "Pausa animazione", action: #selector(togglePause), keyEquivalent: "")
+    private let reloadItem = NSMenuItem(title: "Ricarica sfondo", action: #selector(reloadWallpaper), keyEquivalent: "")
     private let timerSummary = NSMenuItem(title: "Orologio del timer", action: nil, keyEquivalent: "")
     private let timerAction = NSMenuItem(title: "Avvia", action: #selector(timerPrimary), keyEquivalent: "")
     private let timerReset = NSMenuItem(title: "Azzera", action: #selector(timerResetPressed), keyEquivalent: "")
@@ -87,15 +89,16 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         renderer.onTimerState = { [weak self] state in self?.showTimer(state) }
         renderer.onTimerSettings = { [weak self] in self?.openTimerSettings() }
         renderer.onVisibleChange = { [weak self] visible in self?.desktopInput.setSuspended(!visible) }
-        renderer.onError = { message in NSLog("AlexEmme Desktop · %@", message) }
+        renderer.onError = { message in NSLog("%@ · %@", Self.displayName, message) }
     }
 
     private func configureMenu() {
-        let menu = NSMenu(title: "AlexEmme Desktop")
+        let menu = NSMenu(title: Self.displayName)
         menu.delegate = self
         menu.autoenablesItems = false
         menu.addItem(activationItem)
         menu.addItem(pauseItem)
+        menu.addItem(reloadItem)
         menu.addItem(.separator())
 
         let focus = NSMenu(title: "Timer di concentrazione")
@@ -127,21 +130,32 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         menu.addItem(islands)
         let preferences = NSMenuItem(title: "Impostazioni…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(preferences)
-        let quit = NSMenuItem(title: "Esci da AlexEmme Desktop", action: #selector(quitApp), keyEquivalent: "q")
+        let guide = NSMenuItem(title: "Guida di AlexEmme Maree…", action: #selector(openGuide), keyEquivalent: "")
+        guide.image = menuLogo()
+        menu.addItem(guide)
+        let quit = NSMenuItem(title: "Esci da \(Self.displayName)", action: #selector(quitApp), keyEquivalent: "q")
         menu.addItem(quit)
-        for item in [activationItem, pauseItem, timerAction, timerReset, preferences, quit] {
+        for item in [activationItem, pauseItem, reloadItem, timerAction, timerReset, preferences, guide, quit] {
             item.target = self
         }
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.menu = menu
-        let symbol = NSImage(systemSymbolName: "water.waves", accessibilityDescription: "AlexEmme Desktop")
+        let symbol = NSImage(systemSymbolName: "water.waves", accessibilityDescription: Self.displayName)
         symbol?.isTemplate = true
         item.button?.image = symbol
         if symbol == nil { item.button?.title = "AE" }
-        item.button?.setAccessibilityLabel("AlexEmme Desktop")
-        item.button?.toolTip = "AlexEmme Desktop"
+        item.button?.setAccessibilityLabel(Self.displayName)
+        item.button?.toolTip = Self.displayName
         statusItem = item
+    }
+
+    private func menuLogo() -> NSImage? {
+        guard let url = Bundle.main.url(forResource: "alexemme-logo", withExtension: "png", subdirectory: "theme/assets"),
+              let image = NSImage(contentsOf: url), image.size.height > 0 else { return nil }
+        image.size = NSSize(width: 16 * image.size.width / image.size.height, height: 16)
+        image.isTemplate = true
+        return image
     }
 
     private func updateWallpaperMenu() {
@@ -221,6 +235,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let ready = wallpaperActive && host != nil
         timerAction.isEnabled = ready
         timerReset.isEnabled = ready
+        reloadItem.isEnabled = ready
         if ready { host?.performTimerAction("request") }
     }
 
@@ -245,6 +260,11 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         updateMenuLabels()
     }
 
+    @objc private func reloadWallpaper() {
+        guard wallpaperActive else { return }
+        host?.reload()
+    }
+
     @objc private func toggleWallpaper() {
         guard let host, let settings else { return }
         wallpaperActive.toggle()
@@ -263,7 +283,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         pauseItem.title = manuallyPaused ? "Riprendi animazione" : "Pausa animazione"
         pauseItem.isEnabled = wallpaperActive
         statusItem?.button?.image = NSImage(systemSymbolName: wallpaperActive ? "water.waves" : "pause.circle",
-                                           accessibilityDescription: "AlexEmme Desktop")
+                                           accessibilityDescription: Self.displayName)
     }
 
     @objc private func openIslandsSettings() {
@@ -276,11 +296,16 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         openSettings()
     }
 
+    @objc private func openGuide() {
+        settings?.showGuide()
+        openSettings()
+    }
+
     @objc private func openSettings() {
         guard let settings else { return }
         if preferencesWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: DesktopSettingsView(settings: settings)))
-            window.title = "Impostazioni di AlexEmme Desktop"
+            window.title = "Impostazioni di \(Self.displayName)"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 760, height: 565))
@@ -299,10 +324,11 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private func showStartupError(_ message: String) {
         activationItem.isEnabled = false
         pauseItem.isEnabled = false
+        reloadItem.isEnabled = false
         NSApp.activate()
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Impossibile avviare AlexEmme Desktop"
+        alert.messageText = "Impossibile avviare \(Self.displayName)"
         alert.informativeText = message
         alert.addButton(withTitle: "Chiudi")
         alert.runModal()

@@ -204,8 +204,18 @@
             "Disattivo",
             "Attivo"
           ],
-          "default": 0,
-          "hint": "Aggiunge una grande onda che supera la riva e si ritira, circa ogni 42 secondi."
+          "default": 1,
+          "hint": "Una grande onda avanza fino alla spiaggia e poi si ritira. Puoi scegliere l’intervallo tra due onde."
+        },
+        {
+          "key": "tsunamiInterval",
+          "label": "Intervallo tra gli tsunami",
+          "min": 42,
+          "max": 3600,
+          "step": 1,
+          "default": 300,
+          "format": "secondsValue",
+          "hint": "L’intervallo si conta mentre il paesaggio è in movimento. Il valore iniziale è 300 secondi (5 minuti)."
         },
         {
           "key": "tsunamiIntensity",

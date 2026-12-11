@@ -5,6 +5,7 @@ const kayaks = [];
 const kayakDepth = (x, y) => -curS(x, y);
 const kayakClear = (x, y) => inScreen(x, y, 25) && worldClear(x, y, 25);
 const kayakStrokeDuration = 1.16;
+const kayakVisualScale = 0.87;
 function spawnKayak() {
   for (let t = 0; t < 400; t++) {
     const x = 60 + Math.random() * (W - 120), y = 60 + Math.random() * (H - 120);
@@ -26,10 +27,10 @@ function kayakActionAt(x, y, includeShadow = false) {
   const offsetY = includeShadow ? 13 : 0;
   for (let i = kayaks.length - 1; i >= 0; i--) {
     const boat = kayaks[i], dx = x - boat.x - offsetX, dy = y - boat.y - offsetY;
-    if ((boat.opacity ?? 1) < 0.4 || dx * dx + dy * dy > 30 * 30) continue;
+    if ((boat.opacity ?? 1) < 0.4 || dx * dx + dy * dy > (30 * kayakVisualScale) ** 2) continue;
     const cosine = Math.cos(boat.h), sine = Math.sin(boat.h);
-    const forward = dx * cosine + dy * sine;
-    const across = dy * cosine - dx * sine;
+    const forward = (dx * cosine + dy * sine) / kayakVisualScale;
+    const across = (dy * cosine - dx * sine) / kayakVisualScale;
     const onHull = (forward / 27) ** 2 + (across / 9) ** 2 <= 1;
     const paddle = Math.PI / 2 + Math.sin(boat.ph) * 0.55;
     const alongPaddle = (forward - 0.5) * Math.cos(paddle) + across * Math.sin(paddle);
@@ -70,7 +71,7 @@ function stepKayaks(dt, surge = null, waveStep = dt) {
     else if (!k.waveDrift && k.waveProbe !== Math.floor(surge.progress * 18)
       && window.BeachSurge.intercepts(surge, kayakDepth(k.x, k.y))) {
       k.waveProbe = Math.floor(surge.progress * 18);
-      const drift = window.BeachSurge.capture(surge, k.x, k.y, kayakDepth, kayakClear, -42);
+      const drift = window.BeachSurge.capture(surge, k.x, k.y, kayakDepth, kayakClear, -42, 23.5);
       if (drift) {
         drift.heading = k.h;
         k.waveDrift = drift;

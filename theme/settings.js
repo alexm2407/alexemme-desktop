@@ -27,7 +27,7 @@ function updateValues(current, patch) {
     const value = patch[key];
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     const valid = Math.min(max, Math.max(min, value));
-    values[key] = discrete ? Math.round(valid) : valid;
+    values[key] = discrete || key === 'tsunamiInterval' ? Math.round(valid) : valid;
   }
   return values;
 }

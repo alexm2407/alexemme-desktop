@@ -13,7 +13,7 @@ const graphicStatus = document.getElementById('graphic-status');
 const nativeWallpaper = window.alexemmeHost === true;
 const importedWallpaper = nativeWallpaper ? window.alexemmeWallpaper : null;
 const importedImage = document.getElementById('imported-wallpaper');
-const nativeFps = [20, 24, 30];
+const nativeFps = [18, 20, 28];
 let rawSettings = {...defaultSettings};
 let P = resolveValues(rawSettings);
 let icons = [];
@@ -23,12 +23,28 @@ let excluded = [];
 let widgetRects = [];
 let nativeInsets;
 let layoutRevision = 0;
+const materialImages = importedWallpaper ? [] : ['shore-sand.jpg', 'shore-stones.png'].map(filename => {
+  const image = new Image();
+  image.src = window.alexemmePalmURLs?.[filename] ?? 'assets/' + filename;
+  image.addEventListener('load', () => {
+    needsMaterials = true;
+    if (suspended && settingsReady && frames) parkedFrame = true;
+    schedule();
+  });
+  return image;
+});
+const materialTextures = [null, null];
+let needsMaterials = true;
+let materialStrength = 0;
 let gl, basePass, palmPass, vao, noiseTexture;
 let canRender = false;
 let contextLost = false;
 let windowDensity = displayDensity();
 let renderScale = 1;
-let suspended = false;
+let suspended = nativeWallpaper && window.desklandPaused === true;
+let parkedFrame = false;
+let nextHealthReport = 0;
+let consecutiveRenderErrors = 0;
 let animationId = 0;
 let wakeTimer = 0;
 let importedRipple;
@@ -38,8 +54,8 @@ let fpsLimit = 30;
 let lowPower = nativeWallpaper && window.alexemmeReducePower === true;
 let time = 0;
 let waveTravel = 0;
-const surgeInterval = 42;
 const surgeDuration = 10;
+let activeTime = 0;
 let surgeStarts = Infinity;
 let tsunamiProgress = -1;
 let frames = 0;
@@ -64,6 +80,7 @@ const sandPalettes = [[0, 0, 0], [0.022, -0.083, -0.219], [0.022, -0.112, -0.058
 const smooth = value => value * value * (3 - 2 * value);
 
 const scenery = BeachScenery.create(overlay);
+const marine = window.BeachMarine.create(curS, worldClear);
 const widgets = BeachWidgets.create({
   root: document.getElementById('beach-widgets'),
   getSettings: () => P,
@@ -138,6 +155,10 @@ function makePass(fragment, vertex = VS) {
   }
 }
 
+function reportToHost(type) {
+  if (nativeWallpaper) window.webkit?.messageHandlers?.alexemmeHost?.postMessage({type});
+}
+
 function initializeGraphics() {
   try {
     gl = canvas.getContext('webgl2', {alpha: false, antialias: false, depth: false, stencil: false});
@@ -149,7 +170,7 @@ function initializeGraphics() {
     basePass = makePass(FS);
     palmPass = makePass(FS.slice(0, FS.indexOf('void main() {')) + BEACH_PALM_FS, BEACH_PALM_VS);
     canRender = true;
-    needsResize = needsNoise = needsLayout = true;
+    needsResize = needsNoise = needsLayout = needsMaterials = true;
     fallback();
   } catch (error) {
     if (basePass) gl.deleteProgram(basePass.p);
@@ -157,7 +178,8 @@ function initializeGraphics() {
     basePass = palmPass = vao = null;
     canRender = false;
     console.error(error);
-    fallback('Il paesaggio non si è avviato. Prova a ricaricare il tema.');
+    fallback('Il paesaggio non si è avviato. Usa «Ricarica sfondo» nel menu.');
+    reportToHost('renderFailed');
   }
 }
 
@@ -172,6 +194,39 @@ function uploadNoise() {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+}
+
+function uploadMaterials() {
+  let loaded = true;
+  for (let index = 0; index < materialImages.length; index++) {
+    const image = materialImages[index];
+    let texture = materialTextures[index];
+    if (!texture) {
+      texture = materialTextures[index] = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+        new Uint8Array(index === 0 ? [181, 181, 181, 255] : [0, 0, 0, 0]));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, index === 0 ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, index === 0 ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
+    if (!image.complete || !image.naturalWidth) {
+      loaded = false;
+      continue;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    } catch (error) {
+      loaded = false;
+      console.warn('Materiale costiero non disponibile', error);
+    }
+  }
+  materialStrength = Number(loaded);
+  needsMaterials = false;
 }
 
 function allocateFields() {
@@ -216,7 +271,7 @@ function sizeCanvases() {
   STEP = Math.max(5, Math.ceil(Math.sqrt(W * H / 220000)));
   const maxDpr = (nativeWallpaper ? [0.75, 1.25, 1.75] : [0.82, 1.5, 2])[P.quality];
   const pixelBudget = nativeWallpaper
-    ? (lowPower ? 560000 : [680000, 1700000, 3300000][P.quality])
+    ? (lowPower ? 560000 : [620000, 1150000, 2500000][P.quality])
     : (lowPower ? 1200000 : [950000, 2900000, 5700000][P.quality]);
   renderScale = Math.min(windowDensity, maxDpr, Math.sqrt(pixelBudget / (W * H)), card ? 0.65 : Infinity);
   const limit = gl?.getParameter(gl.MAX_TEXTURE_SIZE) || 8192;
@@ -272,7 +327,7 @@ function updateCoast() {
   nextField = 1 - previousField;
   FB = destination;
   if (canRender) uploadField(nextField, FB);
-  morphStart = time;
+  morphStart = activeTime;
   morphDuration = card ? 0.8 : 1.65;
   curMix = 0;
 }
@@ -320,14 +375,15 @@ function updateLayout() {
   if (canRender) {
     scenery.layout({
       width: W, height: H,
-      dpr: Math.min(windowDensity, nativeWallpaper ? (lowPower ? 1 : 1.5) : 2,
-        Math.sqrt(4200000 / (W * H)), card ? 1 : Infinity),
+      dpr: Math.min(windowDensity, nativeWallpaper ? (lowPower ? 0.85 : P.quality === 2 ? 1.5 : 1) : 2,
+        Math.sqrt((nativeWallpaper ? 2100000 : 4200000) / (W * H)), card ? 1 : Infinity),
       terrain: (x, y) => -curS(x, y),
       routeTerrain: (x, y) => -sampleArr(FB.s, x, y),
       exclusions: excluded,
     }, P);
     syncKayaks();
     syncBirds(frames > 0);
+    marine.layout(W, H);
   }
 }
 
@@ -338,6 +394,7 @@ function updatePending(timestamp) {
   }
   if (layoutDue > timestamp) return;
   if (needsNoise && canRender) uploadNoise();
+  if (needsMaterials && canRender) uploadMaterials();
   if (needsCoast) {
     if (!importedWallpaper) updateCoast();
     needsCoast = false;
@@ -358,38 +415,55 @@ function configurePass(now, pass) {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTexture);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fieldTextures[previousField]);
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, fieldTextures[nextField]);
-  gl.uniform1i(U.uNoise ?? null, 0);
-  gl.uniform1i(U.uFA ?? null, 1);
-  gl.uniform1i(U.uFB ?? null, 2);
-  gl.uniform2f(U.uRes, canvas.width / renderScale, canvas.height / renderScale);
-  gl.uniform2f(U.uGrid ?? null, Gw, Gh);
-  gl.uniform1f(U.uScale ?? null, renderScale);
-  gl.uniform1f(U.uSeed ?? null, (seed % 997) * 0.37);
-  gl.uniform1f(U.uStep ?? null, STEP);
+  if (U.uSandMaterial) {
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, materialTextures[0]);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, materialTextures[1]);
+  }
+  if (pass.settings !== P || pass.layout !== layoutRevision || pass.light !== lighting ||
+      pass.reduced !== lowPower || pass.photos !== materialStrength) {
+    pass.settings = P;
+    pass.layout = layoutRevision;
+    pass.light = lighting;
+    pass.reduced = lowPower;
+    pass.photos = materialStrength;
+    gl.uniform1i(U.uNoise ?? null, 0);
+    gl.uniform1i(U.uFA ?? null, 1);
+    gl.uniform1i(U.uFB ?? null, 2);
+    if (U.uSandMaterial) {
+      gl.uniform1i(U.uSandMaterial, 3);
+      gl.uniform1i(U.uStoneMaterial, 4);
+      gl.uniform1f(U.uPhotoMaterials, materialStrength);
+    }
+    gl.uniform2f(U.uRes, canvas.width / renderScale, canvas.height / renderScale);
+    gl.uniform2f(U.uGrid ?? null, Gw, Gh);
+    gl.uniform1f(U.uScale ?? null, renderScale);
+    gl.uniform1f(U.uSeed ?? null, (seed % 997) * 0.37);
+    gl.uniform1f(U.uStep ?? null, STEP);
+    gl.uniform1f(U.uTsunamiIntensity ?? null, P.tsunamiIntensity / 100);
+    gl.uniform1f(U.uRunup ?? null, P.runup);
+    gl.uniform1f(U.uShallow ?? null, P.shallow);
+    gl.uniform1f(U.uShoal ?? null, P.shoal);
+    gl.uniform1f(U.uShoalAlpha ?? null, P.shoalAlpha / 100);
+    gl.uniform1f(U.uFoamAmount ?? null, P.foam / 100);
+    gl.uniform1f(U.uReflections ?? null, P.reflections / 100);
+    gl.uniform1f(U.uSparkLayers ?? null, P.quality === 0 || lowPower ? 1 : 2);
+    gl.uniform1f(U.uGrain ?? null, P.quality === 0 ? 0.6 : 1);
+    gl.uniform1f(U.uWave ?? null, P.wave);
+    gl.uniform1f(U.uSigma ?? null, P.sigma);
+    gl.uniform1f(U.uSpacing ?? null, P.spacing);
+    gl.uniform3fv(U.uWaterLight ?? null, lighting.water);
+    gl.uniform3fv(U.uShallowsLight ?? null, lighting.shallows);
+    gl.uniform3fv(U.uSandLight ?? null, lighting.sand);
+    gl.uniform3fv(U.uFoamLight ?? null, lighting.foam);
+    gl.uniform3fv(U.uDecorLight, lighting.decor);
+    gl.uniform3fv(U.uWaterShift ?? null, waterPalettes[P.waterPalette]);
+    gl.uniform3fv(U.uSandShift ?? null, sandPalettes[P.sandPalette]);
+    gl.uniform1f(U.uBrightness, P.brightness / 100);
+  }
   gl.uniform1f(U.uMix ?? null, curMix);
   gl.uniform1f(U.uTime, now / 1000);
   gl.uniform1f(U.uWaveTravel ?? null, waveTravel);
   gl.uniform1f(U.uTsunamiProgress ?? null, tsunamiProgress);
-  gl.uniform1f(U.uTsunamiIntensity ?? null, P.tsunamiIntensity / 100);
-  gl.uniform1f(U.uRunup ?? null, P.runup);
-  gl.uniform1f(U.uShallow ?? null, P.shallow);
-  gl.uniform1f(U.uShoal ?? null, P.shoal);
-  gl.uniform1f(U.uShoalAlpha ?? null, P.shoalAlpha / 100);
-  gl.uniform1f(U.uFoamAmount ?? null, P.foam / 100);
-  gl.uniform1f(U.uReflections ?? null, P.reflections / 100);
-  gl.uniform1f(U.uSparkLayers ?? null, P.quality === 0 || lowPower ? 1 : 2);
-  gl.uniform1f(U.uGrain ?? null, P.quality === 0 ? 0.6 : 1);
-  gl.uniform1f(U.uWave ?? null, P.wave);
-  gl.uniform1f(U.uSigma ?? null, P.sigma);
-  gl.uniform1f(U.uSpacing ?? null, P.spacing);
-  gl.uniform3fv(U.uWaterLight ?? null, lighting.water);
-  gl.uniform3fv(U.uShallowsLight ?? null, lighting.shallows);
-  gl.uniform3fv(U.uSandLight ?? null, lighting.sand);
-  gl.uniform3fv(U.uFoamLight ?? null, lighting.foam);
-  gl.uniform3fv(U.uDecorLight, lighting.decor);
-  gl.uniform3fv(U.uWaterShift ?? null, waterPalettes[P.waterPalette]);
-  gl.uniform3fv(U.uSandShift ?? null, sandPalettes[P.sandPalette]);
-  gl.uniform1f(U.uBrightness, P.brightness / 100);
   gl.uniform1f(U.uKayN ?? null, kayaks.length);
   gl.uniform4fv(U.uKay ?? null, kayakData);
   gl.uniform4fv(U.uKayOpacity ?? null, kayakOpacity);
@@ -406,36 +480,61 @@ function render(surge) {
   configurePass(now, basePass);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   drawMaldivesPalms(now, palmPass, configurePass, surge);
-  scenery.draw(time, P, lighting, tsunamiProgress, surge, birds);
+  scenery.draw(time, P, lighting, tsunamiProgress, surge, birds, marine);
 }
 
 function schedule() {
-  if (animationId || wakeTimer || suspended || !(canRender || needsResize || needsCoast || needsLayout)) return;
-  const wait = nativeWallpaper ? nextFrameAt - performance.now() - 13 : 0;
-  if (wait > 8) {
-    // At 120 Hz, wait outside requestAnimationFrame between actual draws.
+  if (animationId || wakeTimer || (suspended && !parkedFrame) ||
+      !(canRender || needsResize || needsCoast || needsLayout)) return;
+  if (parkedFrame || (nativeWallpaper && document.hidden)) {
+    // When WebKit stops animation callbacks, the native host still decides whether the desktop is covered.
+    const wait = parkedFrame || !nextFrameAt ? 0 : nextFrameAt - performance.now();
     wakeTimer = setTimeout(() => {
       wakeTimer = 0;
-      animationId = requestAnimationFrame(frame);
-    }, wait);
-  } else {
-    animationId = requestAnimationFrame(frame);
+      frame(performance.now());
+    }, Math.max(0, Math.ceil(wait)));
+    return;
   }
+  animationId = requestAnimationFrame(frame);
 }
 
 function frame(timestamp) {
   animationId = 0;
-  if (suspended) return;
-  if (timestamp + 1.4 < nextFrameAt) { schedule(); return; }
+  if (wakeTimer) {
+    clearTimeout(wakeTimer);
+    wakeTimer = 0;
+  }
+  if (suspended && !parkedFrame) return;
+  if (!parkedFrame && timestamp + 1.4 < nextFrameAt) { schedule(); return; }
+  const staticFrame = suspended;
+  parkedFrame = false;
+  try {
+    drawFrame(timestamp, staticFrame);
+    consecutiveRenderErrors = 0;
+  } catch (error) {
+    console.error('Errore di rendering di AlexEmme Maree', error);
+    if (++consecutiveRenderErrors >= 3) {
+      fallback('Il paesaggio si è fermato. Usa «Ricarica sfondo» nel menu.');
+      reportToHost('renderFailed');
+      return;
+    }
+  }
+  schedule();
+}
+
+function drawFrame(timestamp, staticFrame) {
   const fps = nativeWallpaper ? Math.min(fpsLimit, lowPower ? 15 : nativeFps[P.quality]) : fpsLimit;
   const interval = 1000 / fps;
   nextFrameAt = nextFrameAt ? Math.max(timestamp + interval / 2, nextFrameAt + interval) : timestamp + interval;
-  const elapsed = lastFrameAt ? Math.max(0, Math.min(0.09, (timestamp - lastFrameAt) / 1000)) : 0;
-  lastFrameAt = timestamp;
+  const delta = !staticFrame && lastFrameAt ? Math.max(0, (timestamp - lastFrameAt) / 1000) : 0;
+  const elapsed = Math.min(0.09, delta);
+  lastFrameAt = staticFrame ? 0 : timestamp;
   time += elapsed;
   waveTravel = (waveTravel + elapsed * P.speed) % 700000;
-  const surgeElapsed = (time - surgeStarts) % surgeInterval;
-  tsunamiProgress = P.tsunami && surgeElapsed >= 0 && surgeElapsed < surgeDuration
+  // Keep the coast transition and wave interval independent of the capped movement step.
+  if (!staticFrame) activeTime += Math.min(1, delta);
+  const surgeElapsed = (activeTime - surgeStarts) % P.tsunamiInterval;
+  tsunamiProgress = P.tsunami && activeTime >= surgeStarts && surgeElapsed < surgeDuration
     ? surgeElapsed / surgeDuration : -1;
   if (P.tsunami && development) {
     const simulated = previewHooks()?.tsunamiProgress?.();
@@ -444,7 +543,7 @@ function frame(timestamp) {
   if (windowDensity !== displayDensity()) needsResize = needsLayout = true;
   updatePending(timestamp);
   if (canRender) {
-    curMix = FA === FB ? 1 : smooth(Math.min(1, (time - morphStart) / morphDuration));
+    curMix = FA === FB ? 1 : smooth(Math.max(0, Math.min(1, (activeTime - morphStart) / morphDuration)));
     const tick = Math.floor(clockNow() / 1000);
     if (tick !== lightTick) {
       lighting = BeachDaylight.sample(P, new Date(tick * 1000));
@@ -455,20 +554,33 @@ function frame(timestamp) {
       lastKayakCheck = time;
     }
     const surge = window.BeachSurge.at(tsunamiProgress, P.sigma, P.tsunamiIntensity, W, H);
-    stepKayaks(elapsed * P.originalMotion, surge, elapsed);
-    stepBirds(elapsed * P.originalMotion, surge);
+    if (!staticFrame) {
+      window.BeachSurge.beginFrame(surge);
+      stepKayaks(elapsed * P.originalMotion, surge, elapsed);
+      stepBirds(elapsed * P.originalMotion, surge);
+      marine.step(time, elapsed, P, surge);
+    }
     render(surge);
     frames++;
+    if (nativeWallpaper && !staticFrame && timestamp >= nextHealthReport) {
+      nextHealthReport = timestamp + 12000;
+      reportToHost('renderAlive');
+    }
     previewHooks()?.onFrame?.({frame: frames, frameCount: frames, time, timestamp, width: W, height: H,
       renderWidth: canvas.width, renderHeight: canvas.height, dpr: windowDensity, scale: renderScale,
       phase: lighting.phase, tsunamiProgress, curMix, icons: icons.length, settings: P, canRender, paused: suspended});
   }
-  schedule();
 }
 
 function setSuspended(value) {
   const next = Boolean(value);
-  if (next === suspended) return;
+  if (next === suspended) {
+    if (next && canRender && !frames) {
+      parkedFrame = true;
+      schedule();
+    }
+    return;
+  }
   suspended = next;
   widgets.setSuspended(next);
   if (importedWallpaper) updateImportedImage();
@@ -479,8 +591,14 @@ function setSuspended(value) {
     importedRipple?.cancel();
     preparedClick = undefined;
     scenery.leave();
+    resetPalmClicks();
+    if (canRender && !frames) {
+      parkedFrame = true;
+      schedule();
+    }
   } else {
-    lastFrameAt = nextFrameAt = 0;
+    parkedFrame = false;
+    lastFrameAt = nextFrameAt = nextHealthReport = 0;
     lightTick = -1;
     schedule();
   }
@@ -517,13 +635,16 @@ function setSettings(update = {}, reset = false) {
   rawSettings = updateValues(reset ? defaultSettings : previous, update);
   const changed = Object.keys(rawSettings).filter(key => rawSettings[key] !== previous[key]);
   if (!changed.length && settingsReady && !reset) return;
+  const firstSettings = !settingsReady;
   settingsReady = true;
   P = resolveValues(rawSettings);
   if (P.seed !== seed) {
     seed = P.seed;
     needsNoise = needsCoast = true;
   }
-  if (P.tsunami !== old.tsunami) surgeStarts = P.tsunami ? time + 0.8 : Infinity;
+  if (firstSettings || P.tsunami !== old.tsunami || P.tsunamiInterval !== old.tsunamiInterval) {
+    surgeStarts = P.tsunami ? activeTime + P.tsunamiInterval : Infinity;
+  }
   if (P.sigma !== old.sigma || P.warp !== old.warp || P.adaptive !== old.adaptive) needsCoast = true;
   if (P.quality !== old.quality) needsResize = true;
   if (importedWallpaper) importedImage.style.filter = `brightness(${P.brightness}%)`;
@@ -555,9 +676,9 @@ function objectActionAt(x, y) {
     (gullActionAt(x, y, includeShadow) || scenery.birdActionAt(x, y, P, includeShadow));
   const palm = includeShadow => {
     const hit = findPalmAt(x, y, includeShadow);
-    return hit ? () => rustlePalm(hit) : null;
+    return hit ? Object.assign(() => rustlePalm(hit), { palm: true }) : null;
   };
-  return bird(false) || scenery.objectActionAt(x, y, P) || palm(false) || kayakActionAt(x, y, false)
+  return bird(false) || scenery.objectActionAt(x, y, P) || palm(false) || kayakActionAt(x, y, false) || marine.actionAt(x, y)
     || bird(true) || scenery.objectActionAt(x, y, P, true) || palm(true) || kayakActionAt(x, y, true);
 }
 
@@ -572,15 +693,23 @@ function prepareClick(x, y, sequence) {
 function click(x, y, sequence) {
   const press = preparedClick;
   preparedClick = undefined;
-  if (suspended || !Number.isFinite(x) || !Number.isFinite(y) || desktopItemAt(x, y)) return;
-  if (widgets.click(x, y)) return;
-  if (!P.interactiveEffects || !worldClear(x, y, 0)) return;
+  if (suspended || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  if (desktopItemAt(x, y) || widgets.click(x, y) || !P.interactiveEffects || !worldClear(x, y, 0)) {
+    resetPalmClicks();
+    return;
+  }
   if (importedWallpaper) {
     if (importedWallpaper.clickEffect === 'ripple' && !lowPower) rippleOnImportedImage(x, y);
     return;
   }
-  if (press && press.sequence === sequence && performance.now() - press.at <= 1200 && press.action()) return;
-  if (objectActionAt(x, y)?.()) return;
+  let action = press && press.sequence === sequence && performance.now() - press.at <= 1200 ? press.action : null;
+  if (action) {
+    if (!action.palm) resetPalmClicks();
+    if (action()) return;
+  }
+  action = objectActionAt(x, y);
+  if (!action?.palm) resetPalmClicks();
+  if (action?.()) return;
   scenery.ripple(x, y, P);
 }
 
@@ -606,6 +735,14 @@ if (development) {
   });
 }
 
+document.addEventListener('visibilitychange', () => {
+  if (animationId) cancelAnimationFrame(animationId);
+  if (wakeTimer) clearTimeout(wakeTimer);
+  animationId = wakeTimer = 0;
+  nextFrameAt = 0;
+  schedule();
+});
+
 addEventListener('resize', () => {
   needsResize = needsLayout = true;
   schedule();
@@ -617,11 +754,10 @@ canvas.addEventListener('webglcontextlost', event => {
   canRender = false;
   basePass = palmPass = vao = noiseTexture = null;
   fieldTextures.fill(null);
+  materialTextures.fill(null);
   beachPalmsScene = null;
   fallback('Grafica sospesa. Attendo il ripristino del paesaggio.');
-  if (window.alexemmeHost === true) {
-    window.webkit?.messageHandlers?.alexemmeHost?.postMessage({type: 'renderContextLost'});
-  }
+  reportToHost('renderContextLost');
   if (!window.__desklandBridge || !query.has('wallpaper')) {
     window.chrome?.webview?.postMessage?.('renderContextLost');
   }
@@ -630,6 +766,8 @@ canvas.addEventListener('webglcontextrestored', () => {
   if (!contextLost) return;
   contextLost = false;
   initializeGraphics();
+  nextHealthReport = 0;
+  if (suspended && canRender) parkedFrame = true;
   schedule();
 });
 
@@ -656,6 +794,8 @@ if (importedWallpaper) {
   widgets.setSuspended(suspended);
   updateImportedImage();
 } else {
+  widgets.setSuspended(suspended);
   initializeGraphics();
+  if (!nativeWallpaper) setSettings({});
 }
 schedule();

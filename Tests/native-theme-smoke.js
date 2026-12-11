@@ -52,9 +52,9 @@ check(timerButton() === 'Pausa', 'Il menu nativo non ha avviato il timer.');
 emit('deskland:pause', { paused: true });
 const frozen = frames;
 await sleep(1450);
-check(frames === frozen && animationId === 0, 'La pausa nativa ha lasciato attivo il rendering.');
+check(frames === frozen && animationId === 0 && wakeTimer === 0, 'La pausa nativa ha lasciato attivo il rendering.');
 emit('deskland:pause', { paused: false });
-check(animationId !== 0, 'La ripresa non ha pianificato un fotogramma.');
+check(animationId !== 0 || wakeTimer !== 0, 'La ripresa non ha pianificato un fotogramma.');
 for (let retry = 0; retry < 20 && frames === frozen; retry++) await sleep(100);
 check(frames > frozen, 'Il rendering non è ripreso.');
 check(Number(timerLabel().slice(-2)) > 0 && timerLabel() !== '01:00',

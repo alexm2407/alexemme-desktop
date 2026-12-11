@@ -8,7 +8,10 @@ if (restoring) {
   return { timerInPausa: widgets.hostTimer('request').remainingText };
 }
 
-emit('deskland:settings', { seed: 872, palms: 5, daylightMode: 2, workMinutes: 1 });
+emit('deskland:settings', {
+  seed: 872, palms: 5, daylightMode: 2, workMinutes: 1, interactiveEffects: 1,
+  birds: 0, pelicans: 0, kayaks: 0, sailboats: 0, walkers: 0, crabs: 0, alligators: 0, leccamuffo: 0
+});
 for (let retry = 0; retry < 10 && !beachPalmImages.every(image => image.complete); retry++) await sleep(100);
 let stamp = Math.max(performance.now(), nextFrameAt);
 for (let step = 0; step < 8 && !beachPalmsScene?.atlas; step++) {
@@ -103,7 +106,38 @@ try {
   gl.deleteTexture(color);
 }
 
+let palmPoint;
+for (let retry = 0; retry < 10 && !palmPoint; retry++) {
+  for (const palm of beachPalmsScene.palms) {
+    const point = {x: palm.x, y: palm.y - 2};
+    if (worldClear(point.x, point.y, 0) && findPalmAt(point.x, point.y)?.palm === palm) {
+      palmPoint = point;
+      break;
+    }
+  }
+  if (!palmPoint) await sleep(100);
+}
+check(palmPoint, 'Nessuna palma visibile è raggiungibile per la prova dei clic.');
+
+const ellipse = CanvasRenderingContext2D.prototype.ellipse;
+let coconutPainted = false;
+CanvasRenderingContext2D.prototype.ellipse = function (...argumentsForEllipse) {
+  if (this.canvas === overlay && this.fillStyle === '#724822') coconutPainted = true;
+  return ellipse.apply(this, argumentsForEllipse);
+};
+try {
+  for (let sequence = 1; sequence <= 3; sequence++) {
+    emit('alexemme:press', { ...palmPoint, sequence });
+    emit('deskland:click', { ...palmPoint, sequence, button: 0 });
+    check(hasPalmCoconuts() === (sequence === 3), 'Le noci devono partire soltanto al terzo clic consecutivo.');
+  }
+  for (let retry = 0; retry < 10 && !coconutPainted; retry++) await sleep(50);
+  check(coconutPainted, 'Il Canvas della scena non ha disegnato le noci di cocco.');
+} finally {
+  CanvasRenderingContext2D.prototype.ellipse = ellipse;
+}
+
 emit('alexemme:timer', { action: 'primary' });
 emit('alexemme:timer', { action: 'primary' });
 await sleep(50);
-return { palmeMisurate: measured };
+return { palmeMisurate: measured, cocchiDisegnatiAlTerzoClic: coconutPainted };

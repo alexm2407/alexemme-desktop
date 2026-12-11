@@ -52,6 +52,40 @@ assert(landedAt < 7.3 && firstReturnFrame >= Math.max(7.3, landedAt + 0.75) && r
   `L’imbarcazione si ferma sulla sabbia e poi rientra in mare: ${JSON.stringify({ landedAt, firstReturnFrame, returnedAt })}.`);
 assert(shoreline(transport.x, transport.y) < -35 && Math.hypot(transport.x - 460, transport.y - 155) < 1);
 
+const traffic = [
+  { x: 335, y: 165, radius: 29 }, { x: 390, y: 170, radius: 23.5 },
+  { x: 450, y: 162, radius: 16 }, { x: 510, y: 165, radius: 29 }, { x: 568, y: 166, radius: 23.5 },
+];
+let tightestGap = Infinity;
+for (let frame = 0; frame < 1100; frame++) {
+  const wave = surgeAt(frame / 400);
+  BeachSurge.beginFrame(wave);
+  for (const actor of traffic) {
+    if (!actor.drift) {
+      actor.drift = BeachSurge.capture(wave, actor.x, actor.y, shoreline, obstacle, -35, actor.radius);
+      if (actor.drift) actor.drift.heading = Math.PI / 2;
+    } else {
+      BeachSurge.carry(actor.drift, wave, 1 / 40, shoreline, obstacle);
+      assert(obstacle(actor.drift.x, actor.drift.y), 'Il traffico evita anche gli ostacoli a terra.');
+    }
+  }
+  for (let first = 0; first < traffic.length; first++) {
+    const a = traffic[first].drift;
+    if (!a || a.done) continue;
+    for (let second = first + 1; second < traffic.length; second++) {
+      const b = traffic[second].drift;
+      if (!b || b.done) continue;
+      const gap = Math.hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius;
+      assert(gap >= 1.99, 'Velieri, kayak e alligatori conservano lo spazio durante la piena.');
+      tightestGap = Math.min(tightestGap, gap);
+    }
+  }
+}
+assert(tightestGap < 5, 'Le rotte si avvicinano abbastanza da esercitare l’evitamento.');
+for (const { drift } of traffic) {
+  assert(drift?.landed && drift.done && drift.opacity === 1, 'Gli oggetti aggirano il blocco, approdano e rientrano.');
+}
+
 const settings = { seed: 872, leccamuffo: 0, alligators: 0, pelicans: 0, sailboats: 1, walkers: 0, crabs: 0, lighthouse: 0,
   tsunamiIntensity: 100, sigma: 85, sailboatCount: 1, sailboatSpeed: 0 };
 const light = { decor: [1, 1, 1], night: 0 };
