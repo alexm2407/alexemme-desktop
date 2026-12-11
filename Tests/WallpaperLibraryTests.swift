@@ -19,6 +19,9 @@ struct WallpaperLibraryTests {
         writeFixture(to: stillImage, type: .png, frames: 1)
         let still = try library.importWallpaper(from: stillImage)
         precondition(still.manifest.name == "Paesaggio" && still.media?.poster == nil && still.media?.mimeType == "image/png")
+        let copiedStill = try still.media?.data(forPoster: false)
+        let sourceStill = try Data(contentsOf: stillImage)
+        precondition(copiedStill == sourceStill)
 
         let manifest = package.appendingPathComponent("theme.json")
         func writeManifest(name: String, image: String, version: Int = 1) throws {
@@ -46,6 +49,9 @@ struct WallpaperLibraryTests {
         let unknownImage = root.appendingPathComponent("Falso.png")
         try Data("<svg/>".utf8).write(to: unknownImage)
         precondition((try? library.importWallpaper(from: unknownImage)) == nil)
+        let incomplete = root.appendingPathComponent("Incompleto.png")
+        try Data(sourceStill.prefix(18)).write(to: incomplete)
+        precondition((try? library.importWallpaper(from: incomplete)) == nil)
         precondition(library.wallpapers().count == 2)
 
         let coastalTheme = root.appendingPathComponent("Costa.alexemmetheme")
@@ -81,16 +87,63 @@ struct WallpaperLibraryTests {
         precondition(settings.rendererValues["brightness"] == 90 && settings.rendererValues["workMinutes"] == 32)
         settings.selectPreset(coastal)
         precondition(settings.rendererValues["brightness"] == 73 && settings.rendererValues["workMinutes"] == 32)
-        print("Verificati PNG/GIF, opzioni, percorsi protetti e selezione indipendente di due temi animati.")
+
+        let sea = settings.manifest.groups.first { $0.params.contains { $0.key == "tsunamiInterval" } }!
+        let interval = sea.params.first { $0.key == "tsunamiInterval" }!
+        settings.selectedSection = sea.id
+        settings.selectPreset(still)
+        precondition(settings.showsImageWallpaper && settings.selectedSection == SettingsStore.generalID)
+        precondition(settings.availableParameters(in: sea).isEmpty)
+        precondition(settings.rendererValues["brightness"] == 90 && settings.rendererValues["workMinutes"] == 32)
+        settings.set(57, for: settings.brightness)
+        settings.set(48.6, for: timer)
+        settings.selectPreset(animated)
+        precondition(settings.rendererValues["brightness"] == 90 && settings.rendererValues["workMinutes"] == 49)
+        settings.selectPreset(nil)
+        precondition(!settings.showsImageWallpaper && settings.rendererValues["brightness"] == 90)
+        precondition(settings.availableParameters(in: sea).count == sea.params.count)
+        settings.set(139.6, for: interval)
+        precondition(settings.rendererValues["tsunamiInterval"] == 140)
+        settings.resetAppearance()
+        precondition(settings.rendererValues["workMinutes"] == 49)
+        let reloaded = try SettingsStore(themeFolder: builtin, defaults: preferences)
+        reloaded.selectPreset(still)
+        precondition(reloaded.rendererValues["brightness"] == 57 && reloaded.rendererValues["workMinutes"] == 49)
+
+        let panorama = root.appendingPathComponent("Panorama.gif")
+        writeFixture(to: panorama, type: .gif, frames: 2, width: 3_000, height: 24)
+        let panoramic = try library.importWallpaper(from: panorama)
+        let originalData = try panoramic.media?.data(forPoster: false)
+        let posterData = try panoramic.media?.data(forPoster: true)
+        precondition(width(of: originalData) == 3_000)
+        precondition(width(of: posterData) == 2_560)
+        try writeManifest(name: "Due\nrighe", image: image.lastPathComponent)
+        let normalized = try library.importWallpaper(from: package)
+        precondition(normalized.manifest.name == "Due righe")
+
+        let storedImage = still.media!.image
+        let oversized = try FileHandle(forWritingTo: storedImage)
+        try oversized.truncate(atOffset: 41 * 1_024 * 1_024)
+        try oversized.close()
+        precondition((try? still.media?.data(forPoster: false)) == nil)
+        precondition(!library.wallpapers().contains { $0.id == still.id })
+        print("Verificati importazione di PNG/GIF, verifica dei contenuti, poster ridotto, preferenze per tema e timer condiviso.")
     }
 
-    private static func writeFixture(to url: URL, type: UTType, frames: Int) {
-        let context = CGContext(data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+    private static func width(of data: Data?) -> Int? {
+        guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return nil }
+        return properties[kCGImagePropertyPixelWidth] as? Int
+    }
+
+    private static func writeFixture(to url: URL, type: UTType, frames: Int, width: Int = 64, height: Int = 48) {
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         let writer = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, frames, nil)!
         for frame in 0..<frames {
             context.setFillColor(red: Double(frame), green: 0.45, blue: 0.75, alpha: 1)
-            context.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             CGImageDestinationAddImage(writer, context.makeImage()!, nil)
         }
         precondition(CGImageDestinationFinalize(writer))

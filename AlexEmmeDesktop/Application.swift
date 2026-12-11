@@ -25,6 +25,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private let desktopInput = DesktopInput()
     private let wallpaperLibrary = WallpaperLibrary()
     private let wallpaperMenu = NSMenu(title: "Sfondi")
+    private var importWallpaperItem: NSMenuItem?
     private let selectedWallpaperKey = "desktop.selectedWallpaper"
     private var selectedWallpaper: ImportedWallpaper?
     private var wallpaperActive = true
@@ -171,7 +172,8 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
             item.state = wallpaper.id == selectedWallpaper?.id ? .on : .off
         }
         wallpaperMenu.addItem(.separator())
-        addWallpaperItem("Importa temi o sfondi…", action: #selector(importWallpaper))
+        importWallpaperItem = addWallpaperItem("Importa temi o sfondi…", action: #selector(importWallpaper))
+        importWallpaperItem?.isEnabled = settings?.isImportingWallpaper != true
     }
 
     @discardableResult
@@ -183,6 +185,9 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
     }
 
     @objc private func importWallpaper() {
+        guard let settings, !settings.isImportingWallpaper else { return }
+        settings.isImportingWallpaper = true
+        importWallpaperItem?.isEnabled = false
         let panel = NSOpenPanel()
         panel.message = "Scegli immagini, file di tema o cartelle AlexEmme."
         panel.prompt = "Importa"
@@ -191,22 +196,37 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         panel.allowsMultipleSelection = true
         NSApp.activate()
         panel.begin { [weak self] response in
-            guard response == .OK, let self else { return }
-            var failures: [String] = []
-            for url in panel.urls {
-                do {
-                    _ = try self.wallpaperLibrary.importWallpaper(from: url)
-                } catch {
-                    failures.append(url.lastPathComponent + " — " + error.localizedDescription)
-                }
+            guard let self else { return }
+            guard response == .OK else {
+                self.settings?.isImportingWallpaper = false
+                self.importWallpaperItem?.isEnabled = true
+                return
             }
-            self.updateWallpaperMenu()
-            guard !failures.isEmpty else { return }
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "Alcuni temi non sono stati importati"
-            alert.informativeText = failures.joined(separator: "\n")
-            alert.runModal()
+            let selections = panel.urls
+            let library = self.wallpaperLibrary
+            Task { [weak self] in
+                let failures = await Task.detached(priority: .userInitiated) {
+                    selections.compactMap { url -> String? in
+                        // The open panel grants access to the selected URL for this import.
+                        defer { url.stopAccessingSecurityScopedResource() }
+                        do {
+                            _ = try library.importWallpaper(from: url)
+                            return nil
+                        } catch {
+                            return url.lastPathComponent + " — " + error.localizedDescription
+                        }
+                    }
+                }.value
+                guard let self else { return }
+                self.settings?.isImportingWallpaper = false
+                self.updateWallpaperMenu()
+                guard !failures.isEmpty else { return }
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "Alcuni temi non sono stati importati"
+                alert.informativeText = failures.joined(separator: "\n")
+                alert.runModal()
+            }
         }
     }
 
@@ -341,7 +361,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        desktopInput.setSuspended(true)
+        desktopInput.setWallpaperActive(false)
         host?.stop()
     }
 }

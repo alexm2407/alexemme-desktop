@@ -23,7 +23,8 @@ body { background: linear-gradient(155deg, #d6c3a9 2%, #6badab 26%, #11708c 64%,
   pointer-events: none;
 }
 
-body.graphic-fallback #art, body.graphic-fallback #scenery { visibility: hidden; }
+body.graphic-fallback #art, body.graphic-fallback #scenery,
+body.graphic-fallback #imported-wallpaper { visibility: hidden; }
 
 #graphic-status {
   position: fixed;

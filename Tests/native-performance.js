@@ -39,6 +39,12 @@ function waveAt(elapsed) {
 }
 
 check(waveAt(1) === -1 && waveAt(299.75) === -1, 'Lo tsunami attende tutti i cinque minuti.');
+const delayedFrame = performance.now();
+activeTime = 297.5;
+lastFrameAt = delayedFrame;
+drawFrame(delayedFrame + 2750, false);
+check(Math.abs(activeTime - 300.25) < 1e-8 && Math.abs(tsunamiProgress - 0.025) < 1e-8,
+  'Una WebView rallentata deve rispettare l’intervallo dello tsunami.');
 check(waveAt(300) === 0 && waveAt(305) === 0.5 && waveAt(310) === -1, 'La prima onda inizia e termina alle scadenze previste.');
 check(waveAt(599.75) === -1 && waveAt(600) === 0, 'Le onde successive mantengono lo stesso intervallo.');
 const changeAt = activeTime;

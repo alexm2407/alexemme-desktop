@@ -28,6 +28,26 @@ struct WallpaperCoverageTests {
         expect(!WallpaperCoverage.isCovered(workArea, by: [left]), "Una finestra a metà lascia visibile la scrivania")
         expect(WallpaperCoverage.workArea(display: display, screen: screen, visible: .zero) == display,
                "Ripiego sulla geometria del monitor")
+        let scaledDisplay = CGRect(x: -3_840, y: -2_160, width: 3_840, height: 2_160)
+        let scaledWorkArea = CGRect(x: -3_700, y: -2_100, width: 3_700, height: 1_980)
+        expect(WallpaperCoverage.workArea(display: scaledDisplay, screen: screen, visible: visible) == scaledWorkArea,
+               "Area utile convertita anche quando le dimensioni Quartz e AppKit differiscono")
+        expect(!WallpaperCoverage.shouldPause(forced: false, covered: true, desktopClickUntil: 10.9, now: 10.8),
+               "Il clic verificato sul desktop supera temporaneamente la copertura automatica")
+        expect(WallpaperCoverage.shouldPause(forced: false, covered: true, desktopClickUntil: 10.9, now: 10.9),
+               "La copertura automatica riprende alla scadenza")
+        expect(WallpaperCoverage.shouldPause(forced: true, covered: false, desktopClickUntil: 10.9, now: 10.8),
+               "Il clic rispetta la pausa manuale o di sistema")
+        expect(!WallpaperCoverage.shouldPause(forced: false, covered: false, desktopClickUntil: 0, now: 10.8),
+               "La scrivania scoperta resta attiva")
+        var recovery = WallpaperRecovery()
+        expect(recovery.nextStep(at: 20) == .reload, "Primo recupero")
+        recovery.rendererResponded(at: 24)
+        expect(recovery.nextStep(at: 48) == .reload, "Secondo recupero")
+        expect(recovery.nextStep(at: 72) == .reportFailure, "Avviso dopo il limite dei recuperi")
+        expect(recovery.nextStep(at: 102) == .wait, "Nessun nuovo ciclo o avviso in assenza del renderer")
+        recovery.rendererResponded(at: 109)
+        expect(recovery.nextStep(at: 145) == .reload, "Nuovo recupero disponibile dopo il ritorno stabile del renderer")
         let iconLayer = CGWindowLevelForKey(.desktopIconWindow)
         let widget = CGRect(x: 8, y: 41, width: 180, height: 180)
         expect(WallpaperCoverage.isDesktopWidget(rect: widget, layer: iconLayer + 2, iconLayer: iconLayer,
@@ -39,7 +59,7 @@ struct WallpaperCoverageTests {
         expect(!WallpaperCoverage.isDesktopWidget(rect: display, layer: iconLayer + 2, iconLayer: iconLayer,
                                                    ownerID: "com.apple.notificationcenterui"), "Pannello grande come lo schermo")
         await checkPowerNotification()
-        print("Verificate copertura, widget e consegna sul thread principale delle notifiche energetiche.")
+        print("Verificati monitor, widget, primo clic, recupero WebKit e notifiche energetiche.")
     }
 
     @MainActor private static func checkPowerNotification() async {

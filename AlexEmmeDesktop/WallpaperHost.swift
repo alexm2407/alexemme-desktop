@@ -164,26 +164,26 @@ final class WallpaperHost: NSObject {
     }
 
     func prepareClick(atQuartzPoint point: CGPoint, sequence: Int) {
-        guard let surface = clickableSurface(atQuartzPoint: point) else { return }
-        let local = surface.themePoint(from: point)
-        guard !surface.blocksInteraction(at: local) else { return }
+        guard let (surface, local) = clickableSurface(atQuartzPoint: point) else { return }
         surface.sendPress(local, sequence: sequence)
     }
 
     func click(atQuartzPoint point: CGPoint, sequence: Int) {
-        guard let surface = clickableSurface(atQuartzPoint: point) else { return }
-        let local = surface.themePoint(from: point)
-        guard !surface.blocksInteraction(at: local) else { return }
+        guard let (surface, local) = clickableSurface(atQuartzPoint: point) else { return }
         surface.sendClick(local, sequence: sequence)
     }
 
-    private func clickableSurface(atQuartzPoint point: CGPoint) -> WallpaperSurface? {
+    private func clickableSurface(atQuartzPoint point: CGPoint) -> (WallpaperSurface, CGPoint)? {
         guard isRunning, !isManuallyPaused, !isSystemPaused,
-              let surface = surface(atQuartzPoint: point) else { return nil }
-        // The global monitor has already confirmed that the click reaches the desktop.
-        // Refresh before the next timer tick when Finder has just revealed it.
-        if surface.paused { refreshVisibility() }
-        return !surface.paused && surface.isInitialized ? surface : nil
+              let surface = surface(atQuartzPoint: point), surface.isInitialized else { return nil }
+        let local = surface.themePoint(from: point)
+        guard !surface.blocksInteraction(at: local) else { return nil }
+        // The global monitor already verified this point. Window-list bounds can briefly lag Finder.
+        if surface.paused {
+            surface.confirmDesktopClick(at: ProcessInfo.processInfo.systemUptime)
+            refreshVisibility()
+        }
+        return surface.paused ? nil : (surface, local)
     }
 
     func performTimerAction(_ action: String) {
@@ -376,10 +376,13 @@ final class WallpaperHost: NSObject {
             for surface in surfaces.values { updateIcons(on: surface) }
         }
         var hasCoveredDisplay = false
+        let now = ProcessInfo.processInfo.systemUptime
         for surface in surfaces.values {
             let covered = autoPause && observingDesktop && WallpaperCoverage.isCovered(surface.coverageBounds, by: snapshot.windows)
             hasCoveredDisplay = hasCoveredDisplay || covered
-            surface.setPaused(forcedPause || covered)
+            surface.setPaused(WallpaperCoverage.shouldPause(
+                forced: forcedPause, covered: covered, desktopClickUntil: surface.desktopClickUntil, now: now
+            ))
             surface.checkAnimationHealth()
         }
         if let id = activePointerDisplay, surfaces[id]?.paused != false {
@@ -473,12 +476,18 @@ enum WallpaperCoverage {
     static func workArea(display: CGRect, screen: CGRect, visible: CGRect) -> CGRect {
         let usable = screen.intersection(visible)
         guard !usable.isEmpty, !usable.isNull else { return display }
+        let xScale = display.width / screen.width
+        let yScale = display.height / screen.height
         let area = CGRect(
-            x: display.minX + usable.minX - screen.minX,
-            y: display.minY + screen.maxY - usable.maxY,
-            width: usable.width, height: usable.height
+            x: display.minX + (usable.minX - screen.minX) * xScale,
+            y: display.minY + (screen.maxY - usable.maxY) * yScale,
+            width: usable.width * xScale, height: usable.height * yScale
         ).intersection(display)
         return area.isNull || area.isEmpty ? display : area
+    }
+
+    static func shouldPause(forced: Bool, covered: Bool, desktopClickUntil: TimeInterval, now: TimeInterval) -> Bool {
+        forced || (covered && now >= desktopClickUntil)
     }
 
     static func isCovered(_ display: CGRect, by windows: [CGRect]) -> Bool {
@@ -506,6 +515,31 @@ enum WallpaperCoverage {
     }
 }
 
+struct WallpaperRecovery {
+    enum Step: Equatable {
+        case reload, reportFailure, wait
+    }
+
+    private var attempts = 0
+    private var lastRetry: TimeInterval?
+    private var reportedFailure = false
+
+    mutating func nextStep(at now: TimeInterval) -> Step {
+        if attempts < 2 {
+            attempts += 1
+            lastRetry = now
+            return .reload
+        }
+        guard !reportedFailure else { return .wait }
+        reportedFailure = true
+        return .reportFailure
+    }
+
+    mutating func rendererResponded(at now: TimeInterval) {
+        if let lastRetry, now - lastRetry >= 60 { self = WallpaperRecovery() }
+    }
+}
+
 @MainActor
 private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     let displayID: CGDirectDisplayID
@@ -526,10 +560,11 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     private var pointerInFlight = false
     private var pendingPointer: [String: Any]?
     private var pendingTimerActions: [String] = []
-    private var restartCount = 0
+    private var recovery = WallpaperRecovery()
+    private var currentNavigation: WKNavigation?
     private var navigationGeneration = 0
-    private var lastAnimationFrameAt = ProcessInfo.processInfo.systemUptime
-    private var lastRestartAt: TimeInterval?
+    private var lastProgressAt = ProcessInfo.processInfo.systemUptime
+    private(set) var desktopClickUntil: TimeInterval = 0
 
     private(set) var icons: [CGRect] = []
     private var systemWidgets: [CGRect] = []
@@ -596,8 +631,7 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     }
 
     func reload() {
-        restartCount = 0
-        lastRestartAt = nil
+        recovery = WallpaperRecovery()
         loadDocument()
     }
 
@@ -608,31 +642,35 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
         isInitialized = false
         pointerInFlight = false
         pendingPointer = nil
-        lastAnimationFrameAt = ProcessInfo.processInfo.systemUptime
+        lastProgressAt = ProcessInfo.processInfo.systemUptime
         installDocumentScript()
-        webView.loadFileURL(entry, allowingReadAccessTo: folder)
+        currentNavigation = webView.loadFileURL(entry, allowingReadAccessTo: folder)
     }
 
     func checkAnimationHealth() {
-        guard importedWallpaper?.media == nil, !paused, ready, isInitialized,
-              ProcessInfo.processInfo.systemUptime - lastAnimationFrameAt > 35,
-              restartCount < 2 else { return }
+        guard !paused, !isInitialized || importedWallpaper?.media == nil else { return }
+        let timeout: TimeInterval = isInitialized ? 35 : 18
+        guard ProcessInfo.processInfo.systemUptime - lastProgressAt > timeout else { return }
         recoverAnimation()
     }
 
     private func recoverAnimation() {
         guard !closed else { return }
-        guard restartCount < 2 else {
-            onFailure?("Il paesaggio non riparte. Scegli «Ricarica sfondo» nel menu.")
-            return
+        switch recovery.nextStep(at: ProcessInfo.processInfo.systemUptime) {
+        case .reload: loadDocument()
+        case .reportFailure: onFailure?("Il paesaggio non riparte. Scegli «Ricarica sfondo» nel menu.")
+        case .wait: break
         }
-        restartCount += 1
-        lastRestartAt = ProcessInfo.processInfo.systemUptime
-        loadDocument()
+    }
+
+    func confirmDesktopClick(at now: TimeInterval) {
+        // Keep the first press and its release together until the next coverage samples settle.
+        desktopClickUntil = now + 0.9
     }
 
     func close() {
         closed = true
+        currentNavigation = nil
         ready = false
         isInitialized = false
         webView.stopLoading()
@@ -685,7 +723,7 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     func setPaused(_ value: Bool) {
         guard paused != value else { return }
         paused = value
-        lastAnimationFrameAt = ProcessInfo.processInfo.systemUptime
+        lastProgressAt = ProcessInfo.processInfo.systemUptime
         if value { sendPointer(nil) }
         dispatch("deskland:pause", ["paused": paused])
     }
@@ -711,8 +749,9 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
         guard ready, !pointerInFlight, let detail = pendingPointer else { return }
         pendingPointer = nil
         pointerInFlight = true
+        let generation = navigationGeneration
         dispatch("deskland:pointer", detail) { [weak self] in
-            guard let self else { return }
+            guard let self, !self.closed, generation == self.navigationGeneration else { return }
             self.pointerInFlight = false
             self.deliverPointer()
         }
@@ -794,7 +833,7 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         guard action.targetFrame?.isMainFrame == true, let url = action.request.url, url.isFileURL,
               url.resolvingSymlinksInPath().standardizedFileURL.path == entry.standardizedFileURL.path else {
             decisionHandler(.cancel)
@@ -804,8 +843,9 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard !closed else { return }
+        guard !closed, let navigation, navigation === currentNavigation else { return }
         ready = true
+        lastProgressAt = ProcessInfo.processInfo.systemUptime
         let generation = navigationGeneration
         let events: [[String: Any]] = [
             ["name": "deskland:settings", "detail": settings],
@@ -821,7 +861,7 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
         ) { [weak self] result in
             guard let self, self.ready, !self.closed, generation == self.navigationGeneration else { return }
             if case .failure = result {
-                self.onFailure?("WebKit non ha potuto inizializzare AlexEmme Maree.")
+                self.recoverAnimation()
                 return
             }
             self.isInitialized = true
@@ -833,18 +873,20 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-        navigationFailed(error)
+        navigationFailed(navigation, error: error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
-        navigationFailed(error)
+        navigationFailed(navigation, error: error)
     }
 
-    private func navigationFailed(_ error: any Error) {
-        guard !closed, (error as NSError).code != NSURLErrorCancelled else { return }
+    private func navigationFailed(_ navigation: WKNavigation?, error: any Error) {
+        guard !closed, let navigation, navigation === currentNavigation else { return }
+        let failure = error as NSError
+        guard failure.domain != NSURLErrorDomain || failure.code != NSURLErrorCancelled else { return }
         ready = false
         isInitialized = false
-        onFailure?("WebKit non ha potuto aprire il tema locale.")
+        recoverAnimation()
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -859,14 +901,11 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
         switch type {
         case "renderAlive":
             let now = ProcessInfo.processInfo.systemUptime
-            lastAnimationFrameAt = now
-            if let lastRestartAt, now - lastRestartAt >= 60 {
-                restartCount = 0
-                self.lastRestartAt = nil
-            }
+            lastProgressAt = now
+            recovery.rendererResponded(at: now)
         case "renderContextLost":
             // Give WebKit time to restore the graphics context before the watchdog reloads.
-            lastAnimationFrameAt = ProcessInfo.processInfo.systemUptime - 23
+            lastProgressAt = ProcessInfo.processInfo.systemUptime - 23
         case "renderFailed":
             recoverAnimation()
         case "timer":
@@ -888,8 +927,10 @@ private final class WallpaperSurface: NSObject, WKNavigationDelegate, WKScriptMe
     }
 }
 
+@MainActor
 private final class WallpaperMediaHandler: NSObject, WKURLSchemeHandler {
     private let media: ImportedWallpaper.Media
+    private var pending: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     init(_ media: ImportedWallpaper.Media) {
         self.media = media
@@ -901,30 +942,39 @@ private final class WallpaperMediaHandler: NSObject, WKURLSchemeHandler {
             task.didFailWithError(URLError(.unsupportedURL))
             return
         }
-        let target: URL?
+        let isPoster: Bool
         let mimeType: String
         switch request.path {
         case "/image":
-            target = media.image
+            isPoster = false
             mimeType = media.mimeType
         case "/poster":
-            target = media.poster
+            isPoster = true
             mimeType = "image/png"
         default:
             task.didFailWithError(URLError(.unsupportedURL))
             return
         }
-        guard let target, let data = try? Data(contentsOf: target, options: .mappedIfSafe) else {
-            task.didFailWithError(URLError(.fileDoesNotExist))
-            return
+        let id = ObjectIdentifier(task as AnyObject)
+        pending[id] = Task { [weak self, media] in
+            let body = await Task.detached(priority: .userInitiated) {
+                try? media.data(forPoster: isPoster)
+            }.value
+            guard !Task.isCancelled, self?.pending.removeValue(forKey: id) != nil else { return }
+            guard let data = body else {
+                task.didFailWithError(URLError(.fileDoesNotExist))
+                return
+            }
+            task.didReceive(URLResponse(url: request, mimeType: mimeType, expectedContentLength: data.count,
+                                        textEncodingName: nil))
+            task.didReceive(data)
+            task.didFinish()
         }
-        task.didReceive(URLResponse(url: request, mimeType: mimeType, expectedContentLength: data.count,
-                                    textEncodingName: nil))
-        task.didReceive(data)
-        task.didFinish()
     }
 
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
+        pending.removeValue(forKey: ObjectIdentifier(task as AnyObject))?.cancel()
+    }
 }
 
 @MainActor

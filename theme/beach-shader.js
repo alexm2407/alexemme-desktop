@@ -7,6 +7,8 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
+// Keep the clock period in sync with the GLSL wave-layer hash below.
+const waveCyclePeriod = 4096;
 const FS = `#version 300 es
 precision highp float;
 uniform sampler2D uNoise, uFA, uFB;
@@ -362,7 +364,9 @@ void main() {
     vec4 layers[3];
     for (int j = 0; j < 3; j++) {
       float a = fu + float(j);                                                    // 这一层的"年龄"（单位：一道浪的周期）
-      float amp = reachBase * (0.5 + 0.5 * hash(vec2(cyc - float(j), 3.7)));
+      // The travel input wraps at whole cycles. Keep the advancing and older wave layers continuous.
+      float cycle = mod(cyc - float(j) + 2048.0, 4096.0) - 2048.0;
+      float amp = reachBase * (0.5 + 0.5 * hash(vec2(cycle, 3.7)));
       float front = a < 0.45 ? mix(3.0, -amp, 1.0 - pow(1.0 - a / 0.45, 2.2))    // 推进：先快后慢
                              : mix(-amp, 3.0, ss(0.45, 1.4, a));                  // 回落
       float reached = ss(-amp - 4.0, -amp + 12.0, sW);                         // 边缘很软：不留一道线

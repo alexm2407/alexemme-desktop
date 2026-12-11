@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Allinea i valori del renderer al manifest usato da AlexEmme Desktop."""
+import argparse
 import json
 from pathlib import Path
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--check", action="store_true", help="Verifica che il file generato sia aggiornato")
+options = parser.parse_args()
 theme = Path(__file__).resolve().parent.parent / "theme"
 manifest = json.loads((theme / "deskland.json").read_text(encoding="utf-8"))
 bounds = {}
@@ -24,7 +28,10 @@ for group in manifest["groups"]:
 
 header = "'use strict';\n\n// Creato da scripts/update-theme.py a partire da deskland.json.\n"
 entries = [f"  {json.dumps(key)}: {json.dumps(value)}" for key, value in bounds.items()]
-(theme / "manifest-bounds.js").write_text(
-    header + "const manifestBounds = {\n" + ",\n".join(entries) + "\n};\n",
-    encoding="utf-8",
-)
+output = theme / "manifest-bounds.js"
+expected = header + "const manifestBounds = {\n" + ",\n".join(entries) + "\n};\n"
+if options.check:
+    if not output.is_file() or output.read_text(encoding="utf-8") != expected:
+        parser.exit(1, "Rigenera theme/manifest-bounds.js con scripts/update-theme.py.\n")
+else:
+    output.write_text(expected, encoding="utf-8")

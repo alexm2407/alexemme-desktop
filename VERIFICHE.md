@@ -79,45 +79,21 @@
 - In WebKit, il clic in due tempi aggancia lo scafo o il pellicano anche quando il bersaglio si sposta prima del rilascio. Nello scenario di prova le rotte hanno cambiato direzione di circa 60° per il veliero, 58° per la canoa e 111° per il pellicano. Il test confronta le posizioni effettivamente disegnate con le traiettorie senza clic.
 - Il test nativo della geometria verifica i clic in mare con dati Finder completi, parziali o assenti e l’esclusione di icone e trascinamenti.
 
+## AlexEmme Maree 0.5.3
+
+L’audit, le correzioni e i limiti ancora da provare sono descritti in [AUDIT.md](AUDIT.md).
+
 ## Ripetere i controlli
 
-Dalla radice del progetto usa gli strumenti di sviluppo di Xcode e Node. L’app distribuita include le risorse necessarie al suo funzionamento.
+Dalla radice del progetto, usa gli strumenti di sviluppo di Xcode, Node e Python 3. Il primo comando esegue le prove Node e Swift e verifica la coerenza del manifest. Il secondo esegue anche le prove WebKit con le risorse della build installata. Per misurare la cadenza a Scrivania visibile, esegui le prove WebKit con il display acceso e la sessione sbloccata.
 
 ```sh
-node Tests/leccamuffo.cjs
-node Tests/islands.cjs
-node Tests/pelicans.cjs
-node Tests/gulls.cjs
-node Tests/marine-life.cjs
-node Tests/palms.cjs
-node Tests/scenery-interactions.cjs
-node Tests/alligators.cjs
-node Tests/tsunami-transport.cjs
-node Tests/pointer-objects.cjs
-node Tests/land-distribution.cjs
-swiftc -parse-as-library AlexEmmeDesktop/DesktopInput.swift Tests/DesktopInputGeometryTests.swift -o /tmp/alexemme-coordinates
-/tmp/alexemme-coordinates
-swiftc -parse-as-library AlexEmmeDesktop/{WallpaperHost,WallpaperLibrary}.swift Tests/WallpaperCoverageTests.swift -o /tmp/alexemme-coverage
-swiftc -parse-as-library AlexEmmeDesktop/{WallpaperLibrary,Settings}.swift Tests/WallpaperLibraryTests.swift -o /tmp/alexemme-library
-/tmp/alexemme-library
-/tmp/alexemme-coverage
-swiftc -parse-as-library Tests/NativeThemeSmoke.swift -o /tmp/alexemme-native-smoke
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-theme-smoke.js
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-bird-smoke.js
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-timer-settings.js
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-performance.js --start-paused
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-depth-order.js
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-palms-mesh.js
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-desktop-targets.js
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-routes.js
-/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-coast-materials.js
+./scripts/check.sh
+./scripts/check.sh --webkit 'dist/AlexEmme Desktop.app/Contents/Resources/theme'
 ```
 
-
-Per ripetere il confronto storico della palette della versione 0.2.0, usa `flat.html` del tema Spiaggia e il verificatore WebKit del progetto originale AlexEmme Beach.
+Per ripetere il confronto storico della palette esegui il comando seguente. Scarica le revisioni fissate di Spiaggia e della versione pubblica 0.3.0, controlla i checksum e ripete il confronto in WebKit. Il controllo verifica la corrispondenza storica e le varianti di luce e non usa la scena più recente, che contiene cambiamenti intenzionali di colori e materiali.
 
 ```sh
-swiftc '../AlexEmme Beach/preview/webkit.swift' -o /tmp/alexemme-palette-webkit
-python3 Tests/palette-fixture.py '../AlexEmme Beach/reference/original/flat.html' /tmp/alexemme-palette.html
-/tmp/alexemme-palette-webkit file:///tmp/alexemme-palette.html Tests/native-palette.js - 480x320
+./scripts/check-palette.sh
 ```

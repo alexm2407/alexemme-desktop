@@ -53,7 +53,8 @@ struct ThemeParameter: Decodable, Identifiable {
             return max(0, min(Double(options.count - 1), value.rounded()))
         }
         guard let minimum, let maximum, minimum <= maximum else { return initial }
-        return max(minimum, min(maximum, value))
+        let accepted = isTimerDuration || key == "tsunamiInterval" ? value.rounded() : value
+        return max(minimum, min(maximum, accepted))
     }
 
     func valueLabel(_ value: Double) -> String {
@@ -108,6 +109,8 @@ final class SettingsStore: ObservableObject {
     @Published var finderStatus = ""
     @Published var wallpaperChoices: [WallpaperChoice] = []
     @Published var wallpaperID = ""
+    @Published private(set) var showsImageWallpaper = false
+    @Published var isImportingWallpaper = false
     var onWallpaperImport: (() -> Void)?
     var onWallpaperSelect: ((String) -> Void)?
     @Published var selectedSection: String? = SettingsStore.generalID
@@ -154,7 +157,7 @@ final class SettingsStore: ObservableObject {
 
     func set(_ value: Double, for parameter: ThemeParameter) {
         let key = parameter.key
-        guard parameters[key] != nil else { return }
+        guard let parameter = parameters[key] else { return }
         let accepted = parameter.validated(value)
         guard accepted != values[key] else { return }
         values[key] = accepted
@@ -199,13 +202,18 @@ final class SettingsStore: ObservableObject {
     }
 
     func selectPreset(_ preset: ImportedWallpaper?) {
-        let configuration = preset?.manifest.settings
-        let nextID = configuration?.isEmpty == false ? preset?.id : nil
+        let nextID = preset?.id
         guard nextID != activePresetID else { return }
         let base = restoredValues(key: Self.preferenceKey, startingWith: initialValues)
         activePresetID = nextID
-        if let nextID, let configuration {
-            var profile = initialValues
+        showsImageWallpaper = preset?.media != nil
+        if let group = manifest.groups.first(where: { $0.id == selectedSection }), availableParameters(in: group).isEmpty {
+            selectedSection = Self.generalID
+        }
+        if let nextID {
+            let configuration = preset?.manifest.settings ?? [:]
+            // Image-only themes initially inherit the settings they used before per-theme storage.
+            var profile = configuration.isEmpty ? base : initialValues
             profile["seed"] = base["seed"]
             for (key, value) in configuration {
                 if key == "seed", value.isFinite {
@@ -222,6 +230,14 @@ final class SettingsStore: ObservableObject {
             values = base
         }
         onValuesChange?(rendererValues, false)
+    }
+
+    func availableParameters(in group: ParameterGroup) -> [ThemeParameter] {
+        guard showsImageWallpaper else { return group.params }
+        return group.params.filter { parameter in
+            parameter.key == "interactiveEffects" || parameter.isTimerDuration ||
+                ["clock", "timer", "widget"].contains { parameter.key.hasPrefix($0) }
+        }
     }
 
     private func restoredValues(key: String, startingWith initial: [String: Double]) -> [String: Double] {
@@ -252,7 +268,7 @@ final class SettingsStore: ObservableObject {
         let prior = values
         values = presetDefaults ?? initialValues
         values["seed"] = prior["seed"]
-        if activePresetID != nil { restoreTimerDurations(from: prior) }
+        restoreTimerDurations(from: prior)
         saveTheme(reset: true)
     }
 
@@ -317,8 +333,10 @@ struct DesktopSettingsView: View {
                 Label(SettingsStore.generalID, systemImage: "gearshape")
                     .tag(SettingsStore.generalID)
                 ForEach(Array(settings.manifest.groups.enumerated()), id: \.element.id) { index, group in
-                    Label(group.name, systemImage: sectionSymbols.indices.contains(index) ? sectionSymbols[index] : "slider.horizontal.3")
-                        .tag(group.id)
+                    if !settings.availableParameters(in: group).isEmpty {
+                        Label(group.name, systemImage: sectionSymbols.indices.contains(index) ? sectionSymbols[index] : "slider.horizontal.3")
+                            .tag(group.id)
+                    }
                 }
                 Label(SettingsStore.guideID, systemImage: "book.closed")
                     .tag(SettingsStore.guideID)
@@ -331,8 +349,9 @@ struct DesktopSettingsView: View {
                         guide
                     } else if let group = settings.manifest.groups.first(where: { $0.id == settings.selectedSection }) {
                         Text(group.name).font(.title2.weight(.semibold))
-                        let durations = group.params.filter(\.isTimerDuration)
-                        let otherParameters = group.params.filter { !$0.isTimerDuration }
+                        let available = settings.availableParameters(in: group)
+                        let durations = available.filter(\.isTimerDuration)
+                        let otherParameters = available.filter { !$0.isTimerDuration }
                         if !durations.isEmpty {
                             controls(for: durations)
                             Text("Le modifiche si applicano dalla prossima fase o dopo aver premuto Azzera.")
@@ -395,14 +414,15 @@ struct DesktopSettingsView: View {
                     }
                     Spacer()
                     Button("Importa temi o sfondi…") { settings.onWallpaperImport?() }
+                        .disabled(settings.isImportingWallpaper)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
             }
             GroupBox("Scrivania") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle("Adatta la costa alle icone del Finder", isOn: Binding(
-                        get: { settings.finderEnabled }, set: settings.setFinderEnabled
+                    Toggle(settings.showsImageWallpaper ? "Rileva le icone del Finder" : "Adatta la costa alle icone del Finder", isOn: Binding(
+                        get: { settings.finderEnabled }, set: { settings.setFinderEnabled($0) }
                     ))
                     Text(settings.finderStatus.isEmpty
                          ? "Le icone vicine condividono un’isola. Finché Finder non fornisce le posizioni, vedi un arcipelago dimostrativo."
@@ -415,7 +435,7 @@ struct DesktopSettingsView: View {
                     }
                     Divider()
                     Toggle("Sospendi l’animazione quando una finestra copre lo schermo", isOn: Binding(
-                        get: { settings.automaticPause }, set: settings.setAutomaticPause
+                        get: { settings.automaticPause }, set: { settings.setAutomaticPause($0) }
                     ))
                     Text("L’animazione riprende da sola quando torni alla Scrivania.")
                         .font(.callout)
@@ -426,7 +446,9 @@ struct DesktopSettingsView: View {
                 .padding(8)
             }
             HStack {
-                Button("Rigenera la costa", action: settings.regenerate)
+                if !settings.showsImageWallpaper {
+                    Button("Rigenera la costa", action: settings.regenerate)
+                }
                 Spacer()
                 Button("Ripristina impostazioni…") { settings.confirmReset = true }
             }

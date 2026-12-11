@@ -53,7 +53,7 @@ let lastFrameAt = 0;
 let fpsLimit = 30;
 let lowPower = nativeWallpaper && window.alexemmeReducePower === true;
 let time = 0;
-let waveTravel = 0;
+let wavePhase = 0;
 const surgeDuration = 10;
 let activeTime = 0;
 let surgeStarts = Infinity;
@@ -79,8 +79,8 @@ const waterPalettes = [[0, 0, 0], [0.045, 0.066, -0.145], [0.076, -0.119, 0.115]
 const sandPalettes = [[0, 0, 0], [0.022, -0.083, -0.219], [0.022, -0.112, -0.058], [-0.025, -0.012, 0.085]];
 const smooth = value => value * value * (3 - 2 * value);
 
-const scenery = BeachScenery.create(overlay);
-const marine = window.BeachMarine.create(curS, worldClear);
+const scenery = BeachScenery.create(importedWallpaper ? null : overlay);
+const marine = importedWallpaper ? null : window.BeachMarine.create(curS, worldClear);
 const widgets = BeachWidgets.create({
   root: document.getElementById('beach-widgets'),
   getSettings: () => P,
@@ -276,8 +276,10 @@ function sizeCanvases() {
   renderScale = Math.min(windowDensity, maxDpr, Math.sqrt(pixelBudget / (W * H)), card ? 0.65 : Infinity);
   const limit = gl?.getParameter(gl.MAX_TEXTURE_SIZE) || 8192;
   renderScale = Math.min(renderScale, limit / Math.max(W, H));
-  canvas.width = Math.max(1, Math.round(W * renderScale));
-  canvas.height = Math.max(1, Math.round(H * renderScale));
+  const pixelsWide = Math.max(1, Math.round(W * renderScale));
+  const pixelsHigh = Math.max(1, Math.round(H * renderScale));
+  if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+  if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
   Gw = Math.ceil(W / STEP) + 2;
   Gh = Math.ceil(H / STEP) + 2;
   const geometryChanged = W !== oldWidth || H !== oldHeight || STEP !== oldStep;
@@ -408,6 +410,11 @@ function updatePending(timestamp) {
   layoutDue = 0;
 }
 
+function deferCoastLayout() {
+  // Authoring controls and Finder can send several updates before the coast is rebuilt.
+  if (frames) layoutDue = performance.now() + 85;
+}
+
 function configurePass(now, pass) {
   const {p, U} = pass;
   gl.useProgram(p);
@@ -462,7 +469,7 @@ function configurePass(now, pass) {
   }
   gl.uniform1f(U.uMix ?? null, curMix);
   gl.uniform1f(U.uTime, now / 1000);
-  gl.uniform1f(U.uWaveTravel ?? null, waveTravel);
+  gl.uniform1f(U.uWaveTravel ?? null, wavePhase * P.spacing);
   gl.uniform1f(U.uTsunamiProgress ?? null, tsunamiProgress);
   gl.uniform1f(U.uKayN ?? null, kayaks.length);
   gl.uniform4fv(U.uKay ?? null, kayakData);
@@ -498,6 +505,12 @@ function schedule() {
   animationId = requestAnimationFrame(frame);
 }
 
+function stopScheduledFrame() {
+  if (animationId) cancelAnimationFrame(animationId);
+  if (wakeTimer) clearTimeout(wakeTimer);
+  animationId = wakeTimer = 0;
+}
+
 function frame(timestamp) {
   animationId = 0;
   if (wakeTimer) {
@@ -514,6 +527,7 @@ function frame(timestamp) {
   } catch (error) {
     console.error('Errore di rendering di AlexEmme Maree', error);
     if (++consecutiveRenderErrors >= 3) {
+      canRender = false;
       fallback('Il paesaggio si è fermato. Usa «Ricarica sfondo» nel menu.');
       reportToHost('renderFailed');
       return;
@@ -530,9 +544,10 @@ function drawFrame(timestamp, staticFrame) {
   const elapsed = Math.min(0.09, delta);
   lastFrameAt = staticFrame ? 0 : timestamp;
   time += elapsed;
-  waveTravel = (waveTravel + elapsed * P.speed) % 700000;
-  // Keep the coast transition and wave interval independent of the capped movement step.
-  if (!staticFrame) activeTime += Math.min(1, delta);
+  // Integrate in cycles so changing the distance between waves preserves their phase.
+  wavePhase = (wavePhase + elapsed * P.speed / P.spacing) % waveCyclePeriod;
+  // Even if WebKit draws less than once a second, the scheduled tsunami follows active time.
+  if (!staticFrame) activeTime += delta;
   const surgeElapsed = (activeTime - surgeStarts) % P.tsunamiInterval;
   tsunamiProgress = P.tsunami && activeTime >= surgeStarts && surgeElapsed < surgeDuration
     ? surgeElapsed / surgeDuration : -1;
@@ -585,9 +600,7 @@ function setSuspended(value) {
   widgets.setSuspended(next);
   if (importedWallpaper) updateImportedImage();
   if (suspended) {
-    if (animationId) cancelAnimationFrame(animationId);
-    if (wakeTimer) clearTimeout(wakeTimer);
-    animationId = wakeTimer = 0;
+    stopScheduledFrame();
     importedRipple?.cancel();
     preparedClick = undefined;
     scenery.leave();
@@ -605,7 +618,7 @@ function setSuspended(value) {
 }
 
 function replaceDesktopRegions(rectangles, old, widget) {
-  const next = rectangles.map(rect => ({
+  const next = rectangles.filter(rect => rect && typeof rect === 'object').map(rect => ({
     x: Number(rect.x), y: Number(rect.y), width: Number(rect.w ?? rect.width), height: Number(rect.h ?? rect.height),
   })).filter(rect => Object.values(rect).every(Number.isFinite) && rect.width > 0 && rect.height > 0);
   const keys = ['x', 'y', 'width', 'height'];
@@ -616,7 +629,7 @@ function replaceDesktopRegions(rectangles, old, widget) {
   updateExclusions();
   needsCoast ||= widget || Boolean(P.adaptive);
   needsLayout = true;
-  if (frames && !layoutDue) layoutDue = performance.now() + 85;
+  deferCoastLayout();
   schedule();
 }
 
@@ -638,14 +651,18 @@ function setSettings(update = {}, reset = false) {
   const firstSettings = !settingsReady;
   settingsReady = true;
   P = resolveValues(rawSettings);
-  if (P.seed !== seed) {
+  const changedSeed = P.seed !== seed;
+  if (changedSeed) {
     seed = P.seed;
-    needsNoise = needsCoast = true;
+    needsNoise = true;
   }
   if (firstSettings || P.tsunami !== old.tsunami || P.tsunamiInterval !== old.tsunamiInterval) {
     surgeStarts = P.tsunami ? activeTime + P.tsunamiInterval : Infinity;
   }
-  if (P.sigma !== old.sigma || P.warp !== old.warp || P.adaptive !== old.adaptive) needsCoast = true;
+  if (changedSeed || P.sigma !== old.sigma || P.warp !== old.warp || P.adaptive !== old.adaptive) {
+    needsCoast = true;
+    deferCoastLayout();
+  }
   if (P.quality !== old.quality) needsResize = true;
   if (importedWallpaper) importedImage.style.filter = `brightness(${P.brightness}%)`;
   if (changed.some(key => /^(preset|palms|kayaks|birds|sailboat|lighthouse|walker|crab|pelican|alligators|leccamuffo|wave|decorationDensity|clock|timerVisible|timerAnchor|widget|quality)/.test(key))) {
@@ -684,7 +701,7 @@ function objectActionAt(x, y) {
 
 function prepareClick(x, y, sequence) {
   preparedClick = undefined;
-  if (!Number.isInteger(sequence) || suspended || importedWallpaper || !P.interactiveEffects ||
+  if (!Number.isInteger(sequence) || suspended || !canRender || !P.interactiveEffects ||
       desktopItemAt(x, y) || !worldClear(x, y, 0)) return;
   const action = objectActionAt(x, y);
   if (action) preparedClick = { sequence, action, at: performance.now() };
@@ -702,6 +719,7 @@ function click(x, y, sequence) {
     if (importedWallpaper.clickEffect === 'ripple' && !lowPower) rippleOnImportedImage(x, y);
     return;
   }
+  if (!canRender) return;
   let action = press && press.sequence === sequence && performance.now() - press.at <= 1200 ? press.action : null;
   if (action) {
     if (!action.palm) resetPalmClicks();
@@ -736,9 +754,8 @@ if (development) {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (animationId) cancelAnimationFrame(animationId);
-  if (wakeTimer) clearTimeout(wakeTimer);
-  animationId = wakeTimer = 0;
+  stopScheduledFrame();
+  if (!nativeWallpaper) lastFrameAt = 0;
   nextFrameAt = 0;
   schedule();
 });
@@ -750,6 +767,8 @@ addEventListener('resize', () => {
 
 canvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
+  stopScheduledFrame();
+  lastFrameAt = nextFrameAt = 0;
   contextLost = true;
   canRender = false;
   basePass = palmPass = vao = noiseTexture = null;
@@ -765,6 +784,7 @@ canvas.addEventListener('webglcontextlost', event => {
 canvas.addEventListener('webglcontextrestored', () => {
   if (!contextLost) return;
   contextLost = false;
+  lastFrameAt = nextFrameAt = 0;
   initializeGraphics();
   nextHealthReport = 0;
   if (suspended && canRender) parkedFrame = true;
@@ -789,6 +809,10 @@ function rippleOnImportedImage(x, y) {
 
 if (importedWallpaper) {
   document.body.classList.add('imported-theme');
+  importedImage.addEventListener('load', () => fallback());
+  importedImage.addEventListener('error', () => {
+    fallback('Impossibile caricare lo sfondo selezionato. Scegli un altro sfondo dal menu.');
+  });
   importedImage.style.objectFit = importedWallpaper.fit === 'contain' ? 'contain' : 'cover';
   suspended = window.desklandPaused === true;
   widgets.setSuspended(suspended);

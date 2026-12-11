@@ -21,9 +21,13 @@ def main() -> None:
     arguments = argparse.ArgumentParser(description=__doc__)
     arguments.add_argument("originale", type=Path, help="Percorso del flat.html di Deskland")
     arguments.add_argument("output", type=Path, help="File HTML temporaneo da generare")
+    arguments.add_argument(
+        "--theme", type=Path, default=Path(__file__).resolve().parents[1] / "theme",
+        help="Cartella con beach-shader.js e daylight.js",
+    )
     paths = arguments.parse_args()
 
-    theme = Path(__file__).resolve().parents[1] / "theme"
+    theme = paths.theme
     lighting = (theme / "daylight.js").read_text(encoding="utf-8")
     shaders = {
         "original": extract_shaders(paths.originale.read_text(encoding="utf-8")),

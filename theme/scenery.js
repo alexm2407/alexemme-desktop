@@ -8,7 +8,7 @@
     const position = clamp((value - start) / (end - start), 0, 1);
     return position * position * (3 - 2 * position);
   };
-  const rabbitSheet = typeof Image === 'function' ? new Image() : null;
+  const rabbitSheet = typeof Image === 'function' && !window.alexemmeWallpaper ? new Image() : null;
   if (rabbitSheet) rabbitSheet.src = './assets/leccamuffo-run.png';
   const rabbitFrameWidth = 40, rabbitFrameHeight = 46, rabbitGround = 44;
   const rabbitScale = 0.31;
@@ -459,7 +459,7 @@
   }
 
   function create(canvas) {
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas?.getContext('2d');
     if (!ctx) return {
       layout() {}, setExclusions() {}, draw() {}, move() {}, leave() {},
       click() { return false; }, clickBird() { return false; }, birdActionAt() { return null; },

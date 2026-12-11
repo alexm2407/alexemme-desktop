@@ -93,13 +93,16 @@ private final class FinderDesktop: @unchecked Sendable {
             if numberOfItems > 400 then return {}
             try
                 set positionsFromFinder to desktop position of every item of desktop
-            on error
-                if numberOfItems > 120 then return {}
+            on error errorText number errorNumber
+                if errorNumber is -1712 or errorNumber is -1743 then error errorText number errorNumber
                 set positionsFromFinder to {}
-                repeat with iconIndex from 1 to numberOfItems
+                set sampleCount to numberOfItems
+                if sampleCount > 48 then set sampleCount to 48
+                repeat with iconIndex from 1 to sampleCount
                     try
                         set end of positionsFromFinder to desktop position of item iconIndex of desktop
-                    on error
+                    on error errorText number errorNumber
+                        if errorNumber is -1712 or errorNumber is -1743 then error errorText number errorNumber
                         set end of positionsFromFinder to missing value
                     end try
                 end repeat

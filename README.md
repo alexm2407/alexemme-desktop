@@ -86,4 +86,4 @@ Il sistema di finestre usa API pubbliche AppKit e WebKit. AlexEmme Beach deriva 
 
 Il progetto Mural è stato consultato come riferimento per il posizionamento di una finestra per schermo sotto le icone e per la sospensione. [Architettura di Mural](https://github.com/NoahLaforet/Mural/blob/main/docs/ARCHITECTURE.md)
 
-[Verifiche](VERIFICHE.md)
+[Verifiche](VERIFICHE.md) · [Audit del progetto](AUDIT.md)
