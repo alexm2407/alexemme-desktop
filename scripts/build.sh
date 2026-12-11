@@ -12,7 +12,7 @@ xcodebuild -project "$project_root/AlexEmmeDesktop.xcodeproj" \
   -scheme AlexEmmeDesktop -configuration Release -destination 'platform=macOS' \
   -derivedDataPath "$derived_dir" build
 
-app_name='AlexEmme Desktop.app'
+app_name='Maree Desktop.app'
 built="$derived_dir/Build/Products/Release/$app_name"
 compiled="$output_dir/$app_name"
 mkdir -p "$output_dir"

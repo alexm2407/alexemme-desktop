@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>it</string>
 	<key>CFBundleDisplayName</key>
-	<string>AlexEmme Maree</string>
+	<string>Maree Desktop</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -13,19 +13,21 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>AlexEmme Maree</string>
+	<string>Maree Desktop</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.5.3</string>
+	<string>0.6.1</string>
 	<key>CFBundleVersion</key>
-	<string>11</string>
+	<string>13</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>AlexEmme Maree legge le posizioni delle icone del Finder per adattare la costa e riconoscere i clic sugli spazi liberi della Scrivania.</string>
+	<string>Maree Desktop legge le posizioni delle icone del Finder per adattare la costa e riconoscere i clic sugli spazi liberi della Scrivania.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 AlexEmme e autori dei componenti con licenza GPLv3</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

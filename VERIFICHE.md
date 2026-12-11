@@ -1,4 +1,4 @@
-# Verifiche di AlexEmme Desktop
+# Verifiche di Maree Desktop
 
 ## Build e avvio
 
@@ -9,7 +9,7 @@
 
 ## Leccamuffo
 
-- L’atlante pubblico contiene 16 fotogrammi di corsa, otto per direzione. La vista usa una cella di **12,4 × 14,26 pixel CSS** per i conigli adulti.
+- L’atlante contiene i 16 fotogrammi originali di corsa, otto per direzione. La vista usa una cella di **12,4 × 14,26 pixel CSS** e mantiene l’aspetto dell’originale.
 - Il test offline ha registrato **30 disegni effettivi** di Leccamuffo. Il test Node verifica entrambe le direzioni, la scala, l’appoggio sul terreno, gli ostacoli, la costa durante i cambiamenti, lo Tsunami, la modalità notte e la disattivazione.
 - L’app usa lo stesso tema nel quale era già stato verificato l’effetto Tsunami. Il personaggio segue percorsi sulla sabbia asciutta e cerca un nuovo tratto idoneo se la costa si sposta.
 
@@ -43,6 +43,8 @@
 - Verificati clic, fuga, immersione, ritirata dell’onda, ripopolamento ed effetto attenuato nei bacini chiusi. I test di copertura includono finestre che occupano l’area utile dello schermo e monitor con origine negativa.
 - Il rilevamento della finestra sotto il puntatore raggiunge la Scrivania del Finder anche in presenza dei livelli trasparenti creati da Dock e WindowManager durante **Mostra scrivania**. Le finestre reali e le icone mantengono la priorità.
 - Verificati importazione di PNG e GIF, generazione del primo fotogramma, configurazione dei temi, controllo dei percorsi nel manifest e rifiuto dei collegamenti simbolici nei pacchetti.
+- Il PNG di prova è stato importato dal selettore dell’app installata. WebKit ha visualizzato l’immagine con l’orologio e il timer. Al termine è stato ripristinato AlexEmme Beach.
+- In una prova WebKit bilanciata da 1.100 × 660 punti sono stati misurati circa 22 fotogrammi al secondo, 15 con risparmio energetico e 0 con il rendering sospeso. Il buffer è passato da 1.134.375 a 560.280 pixel.
 
 ## Profondità della scena e tsunami nella versione 0.3.1
 
@@ -83,13 +85,23 @@
 
 L’audit, le correzioni e i limiti ancora da provare sono descritti in [AUDIT.md](AUDIT.md).
 
+## Maree Desktop 0.6.0
+
+Il nuovo nome è applicato al bundle macOS, alla guida e al menu. La build include una nuova icona. La build locale conserva l’integrazione Finder. Sono passati i controlli Node, Swift e WebKit sul bundle locale, oltre alle prove di geometria e importazione nelle configurazioni Store. L’archivio tecnico è stato verificato per Apple Silicon e Intel, inclusi icona, privacy manifest e atlante pubblico. Le verifiche di firma e distribuzione sono descritte in [PREPARAZIONE-STORE.md](PREPARAZIONE-STORE.md).
+
+## Maree Desktop 0.6.1
+
+Il test di navigazione riproduce il passaggio in basso a sinistra su una Scrivania con icone, Dock e riquadro Concentrazione. Verifica anche il ritorno in acqua quando il rientro normale dopo lo tsunami è bloccato. Le prove WebKit misurano i pixel dell’ombra proiettata del veliero alla luce diurna e notturna, la rotazione diurna del faro e la sua inversione al clic.
+
+Le risorse del tag pubblico sono verificate separatamente dalla copia locale. La release GitHub distribuisce il codice e gli asset pubblici con licenza GPLv3. [Distribuzione e licenza](DISTRIBUZIONE.md)
+
 ## Ripetere i controlli
 
 Dalla radice del progetto, usa gli strumenti di sviluppo di Xcode, Node e Python 3. Il primo comando esegue le prove Node e Swift e verifica la coerenza del manifest. Il secondo esegue anche le prove WebKit con le risorse della build installata. Per misurare la cadenza a Scrivania visibile, esegui le prove WebKit con il display acceso e la sessione sbloccata.
 
 ```sh
 ./scripts/check.sh
-./scripts/check.sh --webkit 'dist/AlexEmme Desktop.app/Contents/Resources/theme'
+./scripts/check.sh --webkit 'dist/Maree Desktop.app/Contents/Resources/theme'
 ```
 
 Per ripetere il confronto storico della palette esegui il comando seguente. Scarica le revisioni fissate di Spiaggia e della versione pubblica 0.3.0, controlla i checksum e ripete il confronto in WebKit. Il controllo verifica la corrispondenza storica e le varianti di luce e non usa la scena più recente, che contiene cambiamenti intenzionali di colori e materiali.

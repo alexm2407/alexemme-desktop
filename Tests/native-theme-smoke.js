@@ -18,14 +18,18 @@ if (restoring) {
 emit('deskland:settings', { seed: 872, leccamuffo: 1, daylightMode: 2, workMinutes: 1 });
 emit('alexemme:layout', { top: 24, right: 0, bottom: 0, left: 80 });
 for (let retry = 0; retry < 10 && !beachPalmImages.every(image => image.complete); retry++) await sleep(100);
-const clock = () => Math.max(performance.now(), nextFrameAt);
-let stamp = clock();
+let stamp = Math.max(performance.now(), nextFrameAt, layoutDue);
 // A test window can be throttled when inactive. Draw bounded frames through the real WebKit Canvas.
-for (let step = 0; step < 45 && nativeSmokeDraws.length < 30; step++) {
+function advance() {
   cancelAnimationFrame(animationId);
   stamp += 35;
   frame(stamp);
 }
+for (let step = 0; step < 90 && (needsCoast || needsLayout || curMix < 1); step++) advance();
+check(!needsCoast && !needsLayout && curMix === 1, 'La configurazione del terreno non si è stabilizzata.');
+// Only compare points drawn on the same shoreline used by the assertions below.
+nativeSmokeDraws.length = 0;
+for (let step = 0; step < 45 && nativeSmokeDraws.length < 30; step++) advance();
 nextFrameAt = 0;
 lastFrameAt = 0;
 check(canRender && frames > 5, JSON.stringify({

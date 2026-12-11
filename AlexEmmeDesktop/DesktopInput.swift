@@ -1,11 +1,13 @@
 import AppKit
 import CoreGraphics
-import CoreServices
 import Foundation
+#if !MAREE_STORE || MAREE_STORE_FINDER
+import CoreServices
 
 private func appleCode(_ value: String) -> OSType {
     value.utf8.reduce(0) { ($0 << 8) | OSType($1) }
 }
+#endif
 
 struct FinderSnapshot: Sendable {
     struct Item: Sendable {
@@ -81,9 +83,12 @@ private enum FinderRead: Sendable {
     case unavailable
 }
 
+#if !MAREE_STORE || MAREE_STORE_FINDER
 // Apple Events can block while Finder handles another operation. The compiled script
 // belongs to this serial queue and is accessed only inside its scheduled work.
 private final class FinderDesktop: @unchecked Sendable {
+    static let isAvailable = true
+
     private let queue = DispatchQueue(label: "app.alexemme.desktop.finder", qos: .utility)
     private var script: NSAppleScript?
     private static let source = """
@@ -141,11 +146,15 @@ private final class FinderDesktop: @unchecked Sendable {
         default: return .unavailable
         }
 
+        #if !MAREE_STORE && !MAREE_STORE_FINDER
         if Self.isDesktopHidden { return .hidden }
+        // Some automatically arranged desktops expose stale positions through the dictionary.
         let view = Self.desktopView
-        // Finder exposes stale desktop positions for some automatically
-        // arranged desktops. Check the preference as well as the script.
         if Self.isGroupedOrSorted(view) { return .arranged }
+        let preferences = view["IconViewSettings"] as? [String: Any]
+        #else
+        let preferences: [String: Any]? = nil
+        #endif
 
         if script == nil { script = NSAppleScript(source: Self.source) }
         var error: NSDictionary?
@@ -174,7 +183,6 @@ private final class FinderDesktop: @unchecked Sendable {
                 .map { CGRect(x: $0[0], y: $0[1], width: $0[2] - $0[0], height: $0[3] - $0[1]) } : nil
             return FinderSnapshot.Item(position: position, bounds: bounds)
         }
-        let preferences = view["IconViewSettings"] as? [String: Any]
         let labelsOnRight: Bool
         if let label = appearance.atIndex(4)?.enumCodeValue,
            [appleCode("lrgt"), appleCode("lbot")].contains(label) {
@@ -218,6 +226,7 @@ private final class FinderDesktop: @unchecked Sendable {
         return fallback
     }
 
+    #if !MAREE_STORE && !MAREE_STORE_FINDER
     private static var isDesktopHidden: Bool {
         let created = CFPreferencesCopyAppValue("CreateDesktop" as CFString, "com.apple.finder" as CFString)
         let hidden = CFPreferencesCopyAppValue("StandardHideDesktopIcons" as CFString, "com.apple.WindowManager" as CFString)
@@ -238,10 +247,27 @@ private final class FinderDesktop: @unchecked Sendable {
         let sorted = order.map { !["", "none", "grid"].contains($0) } ?? false
         return grouped || sorted
     }
+    #endif
 }
+#else
+private struct FinderDesktop: Sendable {
+    static let isAvailable = false
+
+    func read(requestPermission: Bool, completion: @escaping @Sendable (FinderRead) -> Void) {
+        completion(.unavailable)
+    }
+}
+#endif
 
 @MainActor
 final class DesktopInput {
+    static let finderAutomationAvailable = FinderDesktop.isAvailable
+    #if MAREE_STORE || MAREE_STORE_FINDER
+    static let finderEnabledByDefault = false
+    #else
+    static let finderEnabledByDefault = true
+    #endif
+
     var onIcons: (([CGRect]) -> Void)?
     var onPointer: ((CGPoint, Bool, Bool) -> Void)?
     var onPress: ((CGPoint, Int) -> Void)?
@@ -294,6 +320,7 @@ final class DesktopInput {
     /// A background recheck never prompts. Pass true only for the user's
     /// explicit opt-in or retry action.
     func setEnabled(_ enabled: Bool, requestPermission: Bool = false) {
+        guard Self.finderAutomationAvailable else { return }
         if enabled, self.enabled, !requestPermission { return }
         self.enabled = enabled
         generation += 1

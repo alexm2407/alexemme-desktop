@@ -5,8 +5,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const sandbox = vm.createContext({ window: {} });
-for (const name of ['surge.js', 'scenery.js', 'beach-animals.js']) {
+let randomState = 872;
+const testMath = Object.create(Math);
+testMath.random = () => {
+  randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
+  return randomState / 4294967296;
+};
+const sandbox = vm.createContext({ window: {}, seed: 872, Math: testMath });
+for (const name of ['surge.js', 'scenery.js', 'beach-animals.js', 'manifest-bounds.js', 'settings.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../theme', name), 'utf8'), sandbox, { filename: name });
 }
 const { BeachSurge, BeachScenery } = sandbox.window;
@@ -19,8 +25,8 @@ const defaultSettings = {
   sailboatCount: 1, sailboatSpeed: 0,
 };
 
-function fixture(flags, terrain = shoreline) {
-  let objects = [], beamAngles = [], ripples = 0;
+function fixture(flags, terrain = shoreline, exclusions = []) {
+  let objects = [], beamAngles = [], beamStrengths = [], ripples = 0;
   const alphaStack = [];
   const ctx = {
     globalAlpha: 1,
@@ -37,20 +43,22 @@ function fixture(flags, terrain = shoreline) {
     lineTo(x, y) { if (alphaStack.length) objects.at(-1).lines.push([x, y, this.globalAlpha]); },
     ellipse(x, y) { if (alphaStack.length) objects.at(-1).ellipse.push([x, y, this.globalAlpha]); },
     rotate(angle) { if (alphaStack.length) objects.at(-1).angles.push(angle); },
-    scale() {},
+    scale(x) { if (alphaStack.length === 1) objects.at(-1).scale = x; },
     createLinearGradient(x, y, endX, endY) {
       beamAngles.push(Math.atan2((endY - y) / 0.52, endX - x));
-      return { addColorStop() {} };
+      return { addColorStop(position, color) {
+        if (position === 0) beamStrengths.push(Number(color.slice(color.lastIndexOf(',') + 1, -1)));
+      } };
     },
   };
   const settings = { ...defaultSettings, ...flags };
   const scene = BeachScenery.create({ getContext: () => ctx });
-  scene.layout({ width, height, terrain, exclusions: [] }, settings);
+  scene.layout({ width, height, terrain, exclusions }, settings);
   return {
     draw(time, progress = -1, light = lighting) {
-      objects = []; beamAngles = []; ripples = 0;
+      objects = []; beamAngles = []; beamStrengths = []; ripples = 0;
       scene.draw(time, settings, light, progress);
-      return { objects, beamAngles, beams: beamAngles.length, ripples };
+      return { objects, beamAngles, beamStrengths, beams: beamAngles.length, ripples };
     },
     click(x, y, choices = {}) { return scene.click(x, y, { ...settings, ...choices }); },
     objectAt(x, y, shadow = false) { return scene.objectActionAt(x, y, settings, shadow); },
@@ -85,9 +93,10 @@ const center = idleBoat.angles[0];
 const bowX = idleBoat.x + Math.cos(center) * 16;
 const bowY = idleBoat.y + Math.sin(center) * 16;
 assert(sailboat.objectAt(bowX, bowY), 'La zona cliccabile segue la prua ruotata.');
-const shadowX = idleBoat.x + Math.cos(center) * 17 - Math.sin(center) * 4;
-const shadowY = idleBoat.y + Math.sin(center) * 17 + Math.cos(center) * 4;
-assert(sailboat.objectAt(shadowX, shadowY, true), 'La zona cliccabile segue anche l’ombra ruotata.');
+const shadowX = idleBoat.x + 12;
+const shadowY = idleBoat.y + 17;
+assert(!sailboat.objectAt(shadowX, shadowY), 'Il centro dell’ombra resta separato dallo scafo.');
+assert(sailboat.objectAt(shadowX, shadowY, true), 'La zona cliccabile raggiunge anche l’ombra proiettata.');
 assert.equal(sailboat.click(idleBoat.x, idleBoat.y - 20), true, 'Anche l’albero è cliccabile.');
 let previousBoat = idleBoat;
 let totalDistance = 0;
@@ -144,17 +153,41 @@ for (let frame = 1; frame <= 360; frame++) {
 }
 assert(movingFrames > 310 && diverted && crossingDiagonal, 'Il veliero aggira l’ostacolo anche in diagonale.');
 
-const lighthouse = fixture({ lighthouse: 1 });
+const relaxed = vm.runInContext('resolveValues(defaultSettings)', sandbox);
+const lighthouse = fixture({ lighthouse: relaxed.lighthouse, lighthouseIntensity: relaxed.lighthouseIntensity });
 const idleBeacon = lighthouse.draw(0);
-assert.equal(idleBeacon.beams, 0);
+assert.equal(idleBeacon.beams, 1, 'Il faro del preset predefinito è acceso di giorno.');
+const daylightBeam = idleBeacon.beamStrengths[0];
+assert(daylightBeam > 0.14);
+assert.notEqual(lighthouse.draw(0.03).beamAngles[0], idleBeacon.beamAngles[0], 'Il fascio avanza senza clic.');
 assert.equal(lighthouse.click(idleBeacon.objects[0].x, idleBeacon.objects[0].y - 55), true);
-assert.equal(lighthouse.draw(0.24).beams, 1, 'Il faro emette un segnale anche di giorno.');
-assert.equal(lighthouse.draw(2.2).beams, 0, 'Il faro ritorna allo stato precedente.');
-assert.equal(lighthouse.draw(2.3, 0.46).beams, 1, 'Il faro segnala l’arrivo dello tsunami.');
+assert(lighthouse.draw(0.45).beamStrengths[0] > daylightBeam, 'Il faro emette un segnale anche di giorno.');
+assert.equal(lighthouse.draw(2.2).beamStrengths[0], daylightBeam, 'Il faro torna alla normale intensità diurna.');
+assert(lighthouse.draw(2.3, 0.46).beamStrengths[0] > daylightBeam, 'Il faro segnala l’arrivo dello tsunami.');
+assert.equal(fixture({ lighthouse: 0 }).draw(0).objects.length, 0);
+const unlit = fixture({ lighthouse: 1, lighthouseIntensity: 0 });
+const unlitTower = unlit.draw(0).objects[0];
+assert(unlitTower && unlit.click(unlitTower.x, unlitTower.y - 54));
+assert.equal(unlit.draw(0.47, 0.46).beams, 0, 'Lo zero non accende il fascio neanche al clic o con l’onda.');
+
+const narrowShore = (x, y) => Math.min(x - 418, 450 - x, y - 45, 136 - y);
+const compact = fixture({ lighthouse: 1 }, narrowShore, [
+  { x: 0, y: 0, width, height: 24 },
+  { x: 350, y: 0, width: 65, height: 150 },
+  { x: 453, y: 45, width: 68, height: 102 },
+]);
+const compactTower = compact.draw(0).objects[0];
+assert(compactTower && compactTower.scale < 1 && narrowShore(compactTower.x, compactTower.y) > 0,
+  'Una striscia di terra troppo stretta per il faro normale accoglie il faro compatto.');
+assert.equal(compact.click(compactTower.x, compactTower.y - 54 * compactTower.scale), true,
+  'Il clic segue la lanterna compatta.');
+assert.equal(compact.objectAt(compactTower.x, compactTower.y - 67), null,
+  'La parte vuota sopra il faro compatto non è cliccabile.');
 
 const night = { ...lighting, night: 1 };
 const rotating = fixture({ lighthouse: 1 });
 const firstBeam = rotating.draw(0, -1, night);
+assert(firstBeam.beamStrengths[0] > daylightBeam, 'Il faro si vede di più di notte.');
 const lens = firstBeam.objects[0];
 const beamAt = time => rotating.draw(time, -1, night).beamAngles[0];
 const turn = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));

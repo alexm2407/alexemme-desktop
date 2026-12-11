@@ -1,0 +1,28 @@
+AlexEmme Beach — personalizzazione indipendente compatibile con Deskland.
+
+Copyright (C) 2026 Deskland authors.
+Base: Deskland Preview, commit 024cef23eaacf4bcc8a887f55683166a27b32832
+(prototype/flat.html, prototype/beach-palms.js, cinque PNG delle palme).
+https://github.com/BLEZZ0102/Deskland/tree/024cef23eaacf4bcc8a887f55683166a27b32832/prototype
+
+Modifiche del 10 dicembre 2026: adattamento al protocollo macOS, separazione in
+moduli, ridimensionamento delle palme, illuminazione, palette, nuovi elementi
+disegnati in codice e widget. Il tema, incluse le modifiche, è distribuito con
+licenza GNU GPL versione 3 (LICENSE.txt). HTML, CSS, JS e PNG qui inclusi
+sono i sorgenti del tema in forma utilizzabile e modificabile direttamente.
+Le nuove geometrie e l'immagine d'anteprima sono state create per questo tema.
+Il carattere è quello di sistema. Non sono incluse dipendenze di terze parti.
+Deskland è citato per attribuzione e compatibilità.
+
+
+Edizione Maree Desktop: costa-fotografica.jpg è una vista aerea di una
+spiaggia dorata. shore-stones.png contiene dettagli isolati delle rocce e
+shore-sand.jpg contiene una texture della sabbia. Le tre immagini sono state
+generate per questo progetto. L’icona pubblica originale di Maree Desktop
+è generata da scripts/draw-app-icon.swift.
+
+Edizione pubblica di Maree Desktop. L’atlante sostitutivo dei conigli è
+generato da scripts/draw-rabbit.swift e distribuito con il codice in GPLv3.
+
+Modifiche della versione 0.6.1, 11 dicembre 2026: navigazione dei velieri,
+proiezione delle ombre e funzionamento del faro.

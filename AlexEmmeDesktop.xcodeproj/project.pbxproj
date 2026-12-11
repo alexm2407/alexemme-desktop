@@ -21,7 +21,9 @@
   ACED00000000000000000002 = {
    isa = PBXGroup;
    children = (ACED00000000000000000005, ACED00000000000000000006,
-               ACED00000000000000000007, ACED00000000000000000008, ACED00000000000000000003);
+               ACED00000000000000000007, ACED00000000000000000008, ACED00000000000000000014,
+               ACED00000000000000000015, ACED00000000000000000016, ACED0000000000000000001C,
+               ACED00000000000000000003);
    sourceTree = "<group>";
   };
   ACED00000000000000000003 = {
@@ -33,12 +35,12 @@
   ACED00000000000000000004 = {
    isa = PBXNativeTarget;
    buildConfigurationList = ACED00000000000000000013;
-   buildPhases = (ACED0000000000000000000A, ACED0000000000000000000B, ACED0000000000000000000C);
+   buildPhases = (ACED0000000000000000000A, ACED0000000000000000000B, ACED0000000000000000000C, ACED0000000000000000001D);
    buildRules = ();
    dependencies = ();
    fileSystemSynchronizedGroups = (ACED00000000000000000005);
    name = AlexEmmeDesktop;
-   productName = "AlexEmme Desktop";
+   productName = "Maree Desktop";
    productReference = ACED00000000000000000009;
    productType = "com.apple.product-type.application";
   };
@@ -52,11 +54,10 @@
   ACED00000000000000000006 = { isa = PBXFileReference; lastKnownFileType = folder; path = theme; sourceTree = "<group>"; };
   ACED00000000000000000007 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
   ACED00000000000000000008 = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AlexEmmeDesktop.entitlements; sourceTree = "<group>"; };
-  ACED00000000000000000009 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = "AlexEmme Desktop.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+  ACED00000000000000000009 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = "Maree Desktop.app"; sourceTree = BUILT_PRODUCTS_DIR; };
   ACED0000000000000000000A = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
   ACED0000000000000000000B = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-  ACED0000000000000000000C = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (ACED0000000000000000000D); runOnlyForDeploymentPostprocessing = 0; };
-  ACED0000000000000000000D = { isa = PBXBuildFile; fileRef = ACED00000000000000000006; };
+  ACED0000000000000000000C = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (ACED00000000000000000017); runOnlyForDeploymentPostprocessing = 0; };
   ACED0000000000000000000E = {
    isa = XCBuildConfiguration;
    name = Debug;
@@ -88,12 +89,14 @@
     CODE_SIGN_ENTITLEMENTS = AlexEmmeDesktop.entitlements;
     CODE_SIGN_IDENTITY = "-";
     CODE_SIGN_STYLE = Manual;
+    ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
     COMBINE_HIDPI_IMAGES = YES;
+    EXCLUDED_SOURCE_FILE_NAMES = PrivacyInfo.xcprivacy;
     ENABLE_HARDENED_RUNTIME = YES;
     GENERATE_INFOPLIST_FILE = NO;
     INFOPLIST_FILE = Info.plist;
     PRODUCT_BUNDLE_IDENTIFIER = it.alexemme.desktop;
-    PRODUCT_NAME = "AlexEmme Desktop";
+    PRODUCT_NAME = "Maree Desktop";
    };
   };
   ACED00000000000000000011 = {
@@ -103,21 +106,102 @@
     CODE_SIGN_ENTITLEMENTS = AlexEmmeDesktop.entitlements;
     CODE_SIGN_IDENTITY = "-";
     CODE_SIGN_STYLE = Manual;
+    ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
     COMBINE_HIDPI_IMAGES = YES;
+    EXCLUDED_SOURCE_FILE_NAMES = PrivacyInfo.xcprivacy;
     ENABLE_HARDENED_RUNTIME = YES;
     GENERATE_INFOPLIST_FILE = NO;
     INFOPLIST_FILE = Info.plist;
     PRODUCT_BUNDLE_IDENTIFIER = it.alexemme.desktop;
-    PRODUCT_NAME = "AlexEmme Desktop";
+    PRODUCT_NAME = "Maree Desktop";
    };
   };
   ACED00000000000000000012 = {
-   isa = XCConfigurationList; buildConfigurations = (ACED0000000000000000000E, ACED0000000000000000000F);
+   isa = XCConfigurationList; buildConfigurations = (ACED0000000000000000000E, ACED0000000000000000000F, ACED00000000000000000018, ACED00000000000000000019);
    defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
   };
   ACED00000000000000000013 = {
-   isa = XCConfigurationList; buildConfigurations = (ACED00000000000000000010, ACED00000000000000000011);
+   isa = XCConfigurationList; buildConfigurations = (ACED00000000000000000010, ACED00000000000000000011, ACED0000000000000000001A, ACED0000000000000000001B);
    defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+  };
+  ACED00000000000000000014 = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MareeStore.entitlements; sourceTree = "<group>"; };
+  ACED00000000000000000015 = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MareeStoreFinder.entitlements; sourceTree = "<group>"; };
+  ACED00000000000000000016 = { isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+  ACED00000000000000000017 = { isa = PBXBuildFile; fileRef = ACED00000000000000000016; };
+  ACED00000000000000000018 = {
+   isa = XCBuildConfiguration;
+   name = Store;
+   buildSettings = {
+    ALWAYS_SEARCH_USER_PATHS = NO;
+    SDKROOT = macosx;
+    MACOSX_DEPLOYMENT_TARGET = "14.0";
+    SWIFT_VERSION = "5.0";
+    SWIFT_COMPILATION_MODE = wholemodule;
+    SWIFT_OPTIMIZATION_LEVEL = "-O";
+   };
+  };
+  ACED00000000000000000019 = {
+   isa = XCBuildConfiguration;
+   name = StoreFinder;
+   buildSettings = {
+    ALWAYS_SEARCH_USER_PATHS = NO;
+    SDKROOT = macosx;
+    MACOSX_DEPLOYMENT_TARGET = "14.0";
+    SWIFT_VERSION = "5.0";
+    SWIFT_COMPILATION_MODE = wholemodule;
+    SWIFT_OPTIMIZATION_LEVEL = "-O";
+   };
+  };
+  ACED0000000000000000001A = {
+   isa = XCBuildConfiguration;
+   name = Store;
+   buildSettings = {
+    ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+    CODE_SIGN_ENTITLEMENTS = MareeStore.entitlements;
+    CODE_SIGN_IDENTITY = "Apple Development";
+    CODE_SIGN_STYLE = Automatic;
+    COMBINE_HIDPI_IMAGES = YES;
+    ENABLE_APP_SANDBOX = YES;
+    ENABLE_HARDENED_RUNTIME = YES;
+    GENERATE_INFOPLIST_FILE = NO;
+    INFOPLIST_FILE = Info.plist;
+    MAREE_PUBLIC_THEME = YES;
+    PRODUCT_BUNDLE_IDENTIFIER = it.alexemme.desktop;
+    PRODUCT_NAME = "Maree Desktop";
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) MAREE_STORE";
+   };
+  };
+  ACED0000000000000000001B = {
+   isa = XCBuildConfiguration;
+   name = StoreFinder;
+   buildSettings = {
+    ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+    CODE_SIGN_ENTITLEMENTS = MareeStoreFinder.entitlements;
+    CODE_SIGN_IDENTITY = "Apple Development";
+    CODE_SIGN_STYLE = Automatic;
+    COMBINE_HIDPI_IMAGES = YES;
+    ENABLE_APP_SANDBOX = YES;
+    ENABLE_HARDENED_RUNTIME = YES;
+    GENERATE_INFOPLIST_FILE = NO;
+    INFOPLIST_FILE = Info.plist;
+    MAREE_PUBLIC_THEME = YES;
+    PRODUCT_BUNDLE_IDENTIFIER = it.alexemme.desktop;
+    PRODUCT_NAME = "Maree Desktop";
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) MAREE_STORE MAREE_STORE_FINDER";
+   };
+  };
+  ACED0000000000000000001C = { isa = PBXFileReference; lastKnownFileType = folder; path = StoreResources; sourceTree = "<group>"; };
+  ACED0000000000000000001D = {
+   isa = PBXShellScriptBuildPhase;
+   alwaysOutOfDate = 1;
+   buildActionMask = 2147483647;
+   files = ();
+   inputPaths = ("$(SRCROOT)/theme", "$(SRCROOT)/StoreResources", "$(SRCROOT)/scripts/copy-theme-for-build.sh");
+   name = "Copy Theme Resources";
+   outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/theme");
+   runOnlyForDeploymentPostprocessing = 0;
+   shellPath = /bin/sh;
+   shellScript = "exec \"$SRCROOT/scripts/copy-theme-for-build.sh\"\n";
   };
  };
  rootObject = ACED00000000000000000001;

@@ -27,7 +27,8 @@
     11, -4, 25, -1.3, 24.5, 0.4, 17.8, 3.6, 12, 4.3, 7.5, 5.2, 0, 6.1, -9, 4.6, -17.1, 3.2];
   const pelicanWingOutline = [2.2, 0, 5.4, 6, 5.4, 10.1, 3.2, 15.1, 0.9, 19.7,
     -3.2, 24.5, -6.4, 25.9, -8, 24.1, -10.6, 22.4, -12.7, 20.3, -14.1, 17.7, -12.7, 8.6, -6.6, 0];
-  const boatRouteSamples = [0.34, 0.67, 1];
+  const boatShadow = { x: 12, y: 17, width: 23, height: 8.5 };
+  const boatStallLimit = 3.5;
   const boatCourseOffsets = [0, -0.5, 0.5, -0.98, 0.98, -1.55, 1.55, -2.35, 2.35, Math.PI];
   const boatTackOffsets = [1.05, 0.77, 1.39, 1.83, -1.05, -0.77, -1.39, -1.83, Math.PI];
   const species = [
@@ -41,7 +42,7 @@
   const colors = {
     ink: [48, 66, 75], shade: [38, 91, 98], cream: [255, 246, 220], linen: [235, 231, 205],
     wood: [163, 83, 63], coral: [227, 105, 78], blush: [245, 156, 109], blue: [64, 144, 158],
-    deepBlue: [54, 105, 132], mint: [114, 173, 151], yellow: [252, 203, 121],
+    deepBlue: [54, 105, 132], mint: [114, 173, 151], yellow: [252, 203, 121], boatShadow: [6, 25, 39],
     stone: [165, 151, 129], tile: [199, 98, 76], ivory: [241, 231, 205], red: [175, 70, 53],
     skin: [174, 109, 72], lightSkin: [223, 157, 111], hair: [74, 56, 55],
     pelicanWhite: [250, 245, 227], pelicanCream: [227, 225, 214], pelicanShade: [192, 199, 193],
@@ -122,10 +123,23 @@
     item.sailBow = (apparent + projectedWind) / item.sailScale;
     item.sailStern = (-apparent + projectedWind) / item.sailScale;
 
+    // The light comes from above left, independently of the direction of travel.
+    const opacity = ctx.globalAlpha;
+    const shadowLight = 1 - clamp(lighting.night || 0, 0, 1) * 0.62;
+    ctx.fillStyle = palette.boatShadow;
+    ctx.globalAlpha = opacity * shadowLight * 0.17;
+    ctx.beginPath();
+    ctx.ellipse(boatShadow.x, boatShadow.y, boatShadow.width, boatShadow.height, heading, 0, tau);
+    ctx.fill();
+    ctx.globalAlpha = opacity * shadowLight * 0.26;
+    ctx.beginPath();
+    ctx.ellipse(boatShadow.x, boatShadow.y, boatShadow.width * 0.77, boatShadow.height * 0.66, heading, 0, tau);
+    ctx.fill();
+    ctx.globalAlpha = opacity;
+
     // Draw the waterline in the plane of travel and keep the mast upright.
     ctx.save();
     ctx.rotate(heading);
-    shadow(ctx, palette, 17, 5, 3);
     if (pace > 0) {
       const wake = Math.min(1, pace * 1.25) * (0.52 + 0.16 * Math.sin(time * 1.8 + item.phase));
       const alpha = ctx.globalAlpha;
@@ -444,7 +458,7 @@
 
   function drawBeam(ctx, beacon, angle, reach, strength) {
     const x = beacon.x;
-    const y = beacon.y - 53.6;
+    const y = beacon.y - 53.6 * beacon.scale;
     const horizontal = Math.cos(angle);
     const vertical = Math.sin(angle);
     const endX = x + horizontal * reach;
@@ -474,6 +488,7 @@
     let pointer = null;
     let beacon = null;
     let movers = [];
+    let boatSpawnPoints = [];
     let groundSpawnPoints = [];
     let walkNavigation = [];
     let pelicans = [];
@@ -506,13 +521,28 @@
       return distance >= low && distance <= type.high;
     }
 
-    function beaconFits(candidate, sample) {
+    function beaconFits(candidate, sample, scale = candidate.scale) {
       const { x, y } = candidate;
       const distance = sample(x, y);
-      if (distance < 21 || distance > 115 || y < 87 || !open(x, y, 22)) return false;
-      if (sample(x - 10, y + 3) < 12 || sample(x + 10, y + 3) < 12) return false;
-      return !exclusions.some(rectangle => rectangle.x < x + 17 && rectangle.x + rectangle.width > x - 17
-        && rectangle.y < y + 7 && rectangle.y + rectangle.height > y - 70);
+      if (!Number.isFinite(distance) || distance < 21 * scale || distance > 115 / scale ||
+          y < 87 * scale || !open(x, y, 22 * scale)) return false;
+      const footing = y + 3 * scale;
+      if (sample(x - 10 * scale, footing) < 12 * scale || sample(x + 10 * scale, footing) < 12 * scale) return false;
+      return !exclusions.some(rectangle => rectangle.x < x + 17 * scale && rectangle.x + rectangle.width > x - 17 * scale
+        && rectangle.y < y + 7 * scale && rectangle.y + rectangle.height > y - 70 * scale);
+    }
+
+    function bestBeaconPoint(points, scale) {
+      let best = null, bestScore = Infinity;
+      for (const point of points) {
+        const score = Math.abs(point.distance - 36) + point.rank * 23
+          + Math.abs(point.y / height - 0.63) * 48;
+        if (score < bestScore && beaconFits(point, routeTerrain, scale)) {
+          best = { x: point.x, y: point.y, scale };
+          bestScore = score;
+        }
+      }
+      return best;
     }
 
     function routeFits(route, type, low = type.low, clearance = type.radius + 5) {
@@ -723,17 +753,21 @@
 
       if (Number(settings.lighthouse ?? 1) === 0) beacon = null;
       else if (!beacon || !beaconFits(beacon, routeTerrain)) {
-        beacon = null;
-        let best = Infinity;
-        for (const point of candidatePoints()) {
-          if (!beaconFits(point, routeTerrain)) continue;
-          const score = Math.abs(point.distance - 36) + point.rank * 23
-            + Math.abs(point.y / height - 0.63) * 48;
-          if (score < best) {
-            best = score;
-            beacon = { ...point, angle: -0.27, direction: 1, type: { type: 'lighthouse', radius: 16 } };
-          }
+        const former = beacon;
+        const points = candidatePoints();
+        let site = bestBeaconPoint(points, 1);
+        // Finder widgets and the Dock can leave a strip wide enough for a smaller tower.
+        if (!site && points.some(point => point.distance > 0)) {
+          const dense = candidatePoints(true);
+          site = bestBeaconPoint(dense, 1) ?? bestBeaconPoint(dense, 0.75) ?? bestBeaconPoint(dense, 0.58);
         }
+        beacon = site ? {
+          ...site,
+          angle: former?.angle ?? Math.atan2((height * 0.48 - site.y + 53.6 * site.scale) / 0.52, width / 2 - site.x),
+          direction: former?.direction ?? 1,
+          rate: former?.rate,
+          type: { type: 'lighthouse', radius: 16 * site.scale },
+        } : null;
       }
 
       walkNavigation = Number(settings.walkers ?? 1) === 0 ? [] : landRegions(candidatePoints(), walkAllowed)
@@ -779,6 +813,7 @@
           movers.push(item);
         }
       }
+      boatSpawnPoints = movers.some(item => item.type.type === 'boat') ? candidatePoints() : [];
       groundSpawnPoints = movers.some(item => item.type.type !== 'boat') ? candidatePoints() : [];
       syncPelicans(settings, candidatePoints);
       setRabbitHabitat(settings, candidatePoints, changedSeed);
@@ -788,8 +823,8 @@
     }
 
     function rabbitGroundClear(x, y, pad = rabbitType.radius) {
-      return open(x, y, pad) && !(beacon && Math.abs(x - beacon.x) < pad + 14
-        && y >= beacon.y - 68 && y <= beacon.y + pad + 7);
+      return open(x, y, pad) && !(beacon && Math.abs(x - beacon.x) < pad + 14 * beacon.scale
+        && y >= beacon.y - 68 * beacon.scale && y <= beacon.y + pad + 7 * beacon.scale);
     }
 
     function rabbitHabitat(x, y, minimum = rabbitDepth, knownDepth) {
@@ -1397,11 +1432,13 @@
     }
 
     function boatWaterAhead(item, heading, distance) {
-      const dx = Math.cos(heading) * distance, dy = Math.sin(heading) * distance;
-      for (const fraction of boatRouteSamples) {
-        if (!inHabitat(item.x + dx * fraction, item.y + dy * fraction, item.type, terrain)) return false;
+      const dx = Math.cos(heading), dy = Math.sin(heading);
+      // A ray can leave a widget's clearance before its first distant sample.
+      // Test right beside the hull as well as along the rest of the leg.
+      for (let step = Math.min(1, distance); step < distance; step += 8) {
+        if (!inHabitat(item.x + dx * step, item.y + dy * step, item.type, terrain)) return false;
       }
-      return true;
+      return inHabitat(item.x + dx * distance, item.y + dy * distance, item.type, terrain);
     }
 
     function chooseBoatCourse(item, direction, offsets, span, side = 1) {
@@ -1434,9 +1471,34 @@
       }
     }
 
-    function boatDrift(item, delta, surge) {
+    function relaunchBoat(item, time, delta) {
+      item.relaunching = true;
+      item.sailPace = 0;
+      item.routeOpacity = Math.max(0, (item.routeOpacity ?? 1) - delta * 2.8);
+      if (item.routeOpacity > 0) return open(item.x, item.y, item.type.radius);
+      if (time < (item.relaunchAt ?? 0)) return false;
+      item.relaunchAt = time + 1.2;
+      const neighbors = movers.filter(other => other !== item && other.type.type === 'boat'
+        && Number.isFinite(other.x));
+      const candidates = boatSpawnPoints.filter(point => inHabitat(point.x, point.y, item.type, terrain));
+      const route = findRoute(item.type, candidates, [...neighbors, item], 57);
+      if (!route) return false;
+      item.route = route;
+      item.x = route.x;
+      item.y = route.y;
+      item.course = item.heading = Math.atan2(route.dy, route.dx);
+      item.courseRemaining = route.length * 0.44;
+      item.tackSide = null;
+      item.sailStill = 0;
+      item.relaunching = false;
+      item.relaunchAt = null;
+      return false;
+    }
+
+    function boatDrift(item, time, delta, surge) {
       const wave = item.waveDrift;
       const clear = (x, y) => open(x, y, item.type.radius);
+      const beforeX = wave.x, beforeY = wave.y;
       window.BeachSurge.carry(wave, surge, delta, terrain, clear);
       item.x = wave.x;
       item.y = wave.y;
@@ -1445,12 +1507,22 @@
         item.waveDrift = null;
         item.course = item.heading;
         item.courseRemaining = 0;
+        item.sailStill = 0;
+      } else if (wave.returning || wave.done) {
+        item.sailStill = Math.hypot(item.x - beforeX, item.y - beforeY) > 0.004 ? 0 : (item.sailStill || 0) + delta;
+        if (item.sailStill >= boatStallLimit) {
+          window.BeachSurge.release(wave);
+          item.waveDrift = null;
+          return relaunchBoat(item, time, delta);
+        }
       }
       return clear(item.x, item.y);
     }
 
     function sail(item, time, delta, settings, surge) {
-      if (item.waveDrift) return boatDrift(item, delta, surge);
+      if (item.relaunching) return relaunchBoat(item, time, delta);
+      if (item.routeOpacity != null) item.routeOpacity = Math.min(1, item.routeOpacity + delta * 1.7);
+      if (item.waveDrift) return boatDrift(item, time, delta, surge);
       const { type } = item;
       const setting = fraction(settings[type.speed], 50);
       const speed = setting > 0 ? 9 + type.rate * setting : 0;
@@ -1465,7 +1537,8 @@
         if (wave) {
           wave.heading = item.heading;
           item.waveDrift = wave;
-          return boatDrift(item, delta, surge);
+          item.sailStill = 0;
+          return boatDrift(item, time, delta, surge);
         }
       }
 
@@ -1495,6 +1568,13 @@
         item.y = y;
         item.courseRemaining -= distance;
         item.sailPace = speed / 35;
+        item.sailStill = 0;
+      } else if (distance > 0) {
+        item.sailStill = (item.sailStill || 0) + delta;
+        if (item.sailStill >= boatStallLimit) return relaunchBoat(item, time, delta);
+        if (Math.abs(turn) < delta * 1.58) item.courseRemaining = 0;
+      } else if (!speed) {
+        item.sailStill = 0;
       }
       return inHabitat(item.x, item.y, type, terrain);
     }
@@ -1641,10 +1721,11 @@
       }
       if (coconuts) hasPaint = drawPalmCoconuts(ctx, time, settings, lighting) || hasPaint;
 
-      let glow = ((lighting.night || 0) + (lighting.sunset || 0) * 0.44 + (lighting.dawn || 0) * 0.25)
-        * fraction(settings.lighthouseIntensity, 65) * brightness;
+      const lampPower = fraction(settings.lighthouseIntensity, 65) * brightness;
+      let glow = (0.48 + (lighting.night || 0) * 0.52 + (lighting.sunset || 0) * 0.29
+        + (lighting.dawn || 0) * 0.17) * lampPower;
       let litBeacon = null;
-      if (beacon && beaconFits(beacon, terrain)) {
+      if (beacon && Number(settings.lighthouse ?? 1) !== 0 && beaconFits(beacon, terrain)) {
         const signal = clickPose(beacon, time, effects);
         let alarm = 0;
         if (!surge) beacon.waveExposed = undefined;
@@ -1658,15 +1739,13 @@
             }
           }
         }
-        glow = Math.max(glow, (signal * 0.56 + alarm * 0.56) * brightness);
+        glow = Math.min(1, glow + (signal * 0.65 + alarm * 0.78) * lampPower);
         const steadyRate = fraction(settings.lighthouseSpeed) * 0.87;
-        if (glow > 0.018) {
-          const targetRate = beacon.direction * (steadyRate + signal * 1.6 + alarm);
-          beacon.rate ??= steadyRate;
-          beacon.rate += (targetRate - beacon.rate) * (1 - Math.exp(-delta * 9));
-          beacon.angle = (beacon.angle + delta * beacon.rate) % tau;
-          drawBeam(ctx, beacon, beacon.angle, clamp(width * 0.28, 155, 480), glow);
-        }
+        const targetRate = beacon.direction * (steadyRate + signal * 1.6 + alarm);
+        beacon.rate ??= beacon.direction * steadyRate;
+        beacon.rate += (targetRate - beacon.rate) * (1 - Math.exp(-delta * 9));
+        beacon.angle = (beacon.angle + delta * beacon.rate) % tau;
+        if (glow > 0) drawBeam(ctx, beacon, beacon.angle, clamp(width * 0.28, 155, 480), glow);
         litBeacon = beacon;
       }
 
@@ -1688,7 +1767,10 @@
         if (item.type.type === 'rabbit' || item.type.type === 'alligator') ctx.globalAlpha *= item.opacity;
         else if (item.waveOpacity != null) ctx.globalAlpha *= item.waveOpacity;
         if (item.routeOpacity != null) ctx.globalAlpha *= item.routeOpacity;
-        if (item === litBeacon) lighthouse(ctx, palette, glow);
+        if (item === litBeacon) {
+          ctx.scale(item.scale, item.scale);
+          lighthouse(ctx, palette, glow);
+        }
         else if (item.type.type === 'boat') sailboat(ctx, palette, item, time, lighting);
         else if (item.type.type === 'walker') walker(ctx, palette, item);
         else if (item.type.type === 'rabbit') rabbit(ctx, palette, item, lighting, brightness);
@@ -1741,9 +1823,10 @@
       if (item.type.type === 'alligator') return window.BeachAlligators?.hit(item, x, y) ?? false;
       if (item.type.type === 'rabbit') return item.lostAt == null && item.opacity >= 0.45 && rabbitHit(item, x, y);
       if (item === beacon) {
-        return (Math.abs(dx) <= 16 && dy >= -7 && dy <= 6)
-          || (Math.abs(dx) <= 9 && dy >= -65 && dy < -7)
-          || (Math.abs(dx) <= 12 && dy >= -51 && dy <= -43);
+        const horizontal = Math.abs(dx) / item.scale, vertical = dy / item.scale;
+        return (horizontal <= 16 && vertical >= -7 && vertical <= 6)
+          || (horizontal <= 9 && vertical >= -65 && vertical < -7)
+          || (horizontal <= 12 && vertical >= -51 && vertical <= -43);
       }
       if (item.type.type === 'walker') return Math.abs(dx) <= 10 && dy >= -22 && dy <= 6;
       if (item.type.type === 'crab') return (dx / 7) ** 2 + ((dy + 1) / 5) ** 2 <= 1;
@@ -1765,14 +1848,15 @@
     function objectShadowHit(item, x, y) {
       const kind = item.type.type;
       if (kind === 'boat') {
-        const { forward, across } = boatPoint(item, x - item.x, y - item.y);
-        return ((forward - 3) / 19.5) ** 2 + ((across - 2) / 7) ** 2 <= 1;
+        const { forward, across } = boatPoint(item, x - item.x - boatShadow.x, y - item.y - boatShadow.y);
+        return (forward / boatShadow.width) ** 2 + (across / boatShadow.height) ** 2 <= 1;
       }
       const offset = kind === 'walker' ? 1.5 * item.facing : kind === 'lighthouse' ? 6 : 0;
       const radius = kind === 'lighthouse' ? 17 : kind === 'walker' ? 6.5
         : kind === 'rabbit' ? 4.2 * item.size : kind === 'crab' ? 3.5 : 0;
       if (radius <= 0) return false;
-      const dx = x - item.x - offset, dy = y - item.y - (item.sink || 0) - 2;
+      const scale = kind === 'lighthouse' ? item.scale : 1;
+      const dx = (x - item.x) / scale - offset, dy = (y - item.y - (item.sink || 0)) / scale - 2;
       return (dx / (radius + 2.5)) ** 2 + (dy / (radius > 10 ? 6 : 3.5)) ** 2 <= 1;
     }
 
@@ -1783,6 +1867,7 @@
         if (item.escape?.lostAt != null || item.lostAt != null || (item.waveOpacity ?? 1) < 0.4) continue;
         if (!(includeShadow ? objectShadowHit(item, x, y) : objectHit(item, x, y))) continue;
         if (item.type.type === 'rabbit' && Number(settings.leccamuffo ?? 1) === 0) continue;
+        if (item.type.type === 'boat' && (item.routeOpacity ?? 1) < 0.4) continue;
         return () => {
           if (!drawn.includes(item) || item.escape?.lostAt != null || (item.waveOpacity ?? 1) < 0.4) return false;
           if (item.type.type === 'alligator') return alligators?.click(item, lastTime) ?? false;

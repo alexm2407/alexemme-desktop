@@ -17,7 +17,7 @@ enum AlexEmmeDesktop {
 
 @MainActor
 final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private static let displayName = "AlexEmme Maree"
+    private static let displayName = "Maree Desktop"
     private var statusItem: NSStatusItem?
     private var preferencesWindow: NSWindow?
     private var settings: SettingsStore?
@@ -45,7 +45,11 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
             return
         }
         do {
-            let model = try SettingsStore(themeFolder: theme)
+            let model = try SettingsStore(
+                themeFolder: theme,
+                finderAutomationAvailable: DesktopInput.finderAutomationAvailable,
+                finderEnabledByDefault: DesktopInput.finderEnabledByDefault
+            )
             let renderer = WallpaperHost(themeFolder: theme)
             settings = model
             host = renderer
@@ -126,12 +130,14 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         updateWallpaperMenu()
 
         menu.addItem(.separator())
-        let islands = NSMenuItem(title: "Isole dalle icone…", action: #selector(openIslandsSettings), keyEquivalent: "")
-        islands.target = self
-        menu.addItem(islands)
+        if DesktopInput.finderAutomationAvailable {
+            let islands = NSMenuItem(title: "Isole dalle icone…", action: #selector(openIslandsSettings), keyEquivalent: "")
+            islands.target = self
+            menu.addItem(islands)
+        }
         let preferences = NSMenuItem(title: "Impostazioni…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(preferences)
-        let guide = NSMenuItem(title: "Guida di AlexEmme Maree…", action: #selector(openGuide), keyEquivalent: "")
+        let guide = NSMenuItem(title: "Guida di Maree Desktop…", action: #selector(openGuide), keyEquivalent: "")
         guide.image = menuLogo()
         menu.addItem(guide)
         let quit = NSMenuItem(title: "Esci da \(Self.displayName)", action: #selector(quitApp), keyEquivalent: "q")
@@ -153,7 +159,11 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     private func menuLogo() -> NSImage? {
         guard let url = Bundle.main.url(forResource: "alexemme-logo", withExtension: "png", subdirectory: "theme/assets"),
-              let image = NSImage(contentsOf: url), image.size.height > 0 else { return nil }
+              let image = NSImage(contentsOf: url), image.size.height > 0 else {
+            let icon = NSImage(named: NSImage.applicationIconName)?.copy() as? NSImage
+            icon?.size = NSSize(width: 16, height: 16)
+            return icon
+        }
         image.size = NSSize(width: 16 * image.size.width / image.size.height, height: 16)
         image.isTemplate = true
         return image
@@ -189,7 +199,11 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
         settings.isImportingWallpaper = true
         importWallpaperItem?.isEnabled = false
         let panel = NSOpenPanel()
+        #if MAREE_STORE || MAREE_STORE_FINDER
+        panel.message = "Scegli un’immagine, un tema o una cartella. Per un tema con immagini, seleziona la cartella che contiene il manifest e le immagini."
+        #else
         panel.message = "Scegli immagini, file di tema o cartelle AlexEmme."
+        #endif
         panel.prompt = "Importa"
         panel.canChooseDirectories = true
         panel.canChooseFiles = true

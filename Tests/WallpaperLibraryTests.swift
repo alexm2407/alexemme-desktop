@@ -23,6 +23,14 @@ struct WallpaperLibraryTests {
         let sourceStill = try Data(contentsOf: stillImage)
         precondition(copiedStill == sourceStill)
 
+        let bundledJPEG = root.appendingPathComponent("Costa fotografica.jpg")
+        writeFixture(to: bundledJPEG, type: .jpeg, frames: 1)
+        let bundledLibrary = WallpaperLibrary(folder: storage, bundledCoast: bundledJPEG)
+        let builtIn = bundledLibrary.wallpapers().first { $0.id == "costa-fotografica" }
+        let bundledData = try builtIn?.media?.data(forPoster: false)
+        let sourceData = try Data(contentsOf: bundledJPEG)
+        precondition(builtIn?.media?.mimeType == "image/jpeg" && bundledData == sourceData)
+
         let manifest = package.appendingPathComponent("theme.json")
         func writeManifest(name: String, image: String, version: Int = 1) throws {
             let spec = ImportedWallpaper.Manifest(version: version, name: name, image: image,
@@ -36,6 +44,21 @@ struct WallpaperLibraryTests {
         precondition(animated.rendererConfiguration?["fit"] == "contain")
         precondition(animated.rendererConfiguration?["clickEffect"] == "none")
         precondition(library.wallpapers().map(\.id) == [still.id, animated.id])
+
+        let pickerStorage = root.appendingPathComponent("PickerLibrary")
+        let pickerLibrary = WallpaperLibrary(folder: pickerStorage)
+        #if MAREE_STORE || MAREE_STORE_FINDER
+        do {
+            _ = try pickerLibrary.importWallpaper(from: manifest)
+            preconditionFailure("Un tema con un’immagine richiede l’accesso alla sua cartella")
+        } catch {
+            precondition(error.localizedDescription.contains("seleziona la cartella"))
+        }
+        precondition(pickerLibrary.wallpapers().isEmpty)
+        #else
+        let standalone = try pickerLibrary.importWallpaper(from: manifest)
+        precondition(standalone.media?.mimeType == "image/gif")
+        #endif
 
         let symlink = package.appendingPathComponent("link.png")
         try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: stillImage)
@@ -73,6 +96,24 @@ struct WallpaperLibraryTests {
         defer { preferences.removePersistentDomain(forName: suite) }
         let builtin = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("theme")
         let settings = try SettingsStore(themeFolder: builtin, defaults: preferences)
+        let finderPreference = "desktop.readFinderIcons"
+        preferences.removeObject(forKey: finderPreference)
+        let finderCandidate = try SettingsStore(themeFolder: builtin, defaults: preferences,
+                                                finderAutomationAvailable: true, finderEnabledByDefault: false)
+        precondition(!finderCandidate.finderEnabled && finderCandidate.rendererValues["adaptive"] == 0)
+        var requestedFinderAccess = false
+        finderCandidate.onFinderChange = { enabled, request in requestedFinderAccess = enabled && request }
+        finderCandidate.requestFinderAccess()
+        precondition(requestedFinderAccess && finderCandidate.finderEnabled)
+        precondition(preferences.bool(forKey: finderPreference))
+        let fallback = try SettingsStore(themeFolder: builtin, defaults: preferences,
+                                         finderAutomationAvailable: false, finderEnabledByDefault: false)
+        precondition(!fallback.finderEnabled && fallback.rendererValues["adaptive"] == 0)
+        fallback.onFinderChange = { _, _ in preconditionFailure("Finder non è disponibile in questa build") }
+        fallback.requestFinderAccess()
+        fallback.setFinderEnabled(true)
+        precondition(!fallback.finderEnabled && fallback.rendererValues["adaptive"] == 0)
+        precondition(preferences.bool(forKey: finderPreference))
         let timer = settings.manifest.groups.flatMap(\.params).first { $0.key == "workMinutes" }!
         settings.set(43, for: timer)
         settings.set(90, for: settings.brightness)

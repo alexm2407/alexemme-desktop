@@ -376,6 +376,7 @@
         {
           "key": "lighthouseIntensity",
           "label": "Intensità del fascio",
+          "hint": "Il fascio è più discreto di giorno. Imposta 0% per lasciare visibile il faro senza illuminazione.",
           "min": 0,
           "max": 100,
           "step": 5,

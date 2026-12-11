@@ -101,6 +101,7 @@ final class SettingsStore: ObservableObject {
     private var presetDefaults: [String: Double]?
 
     let manifest: ThemeManifest
+    let finderAutomationAvailable: Bool
     let brightness = ThemeParameter(key: "brightness", label: "Luminosità", initial: 100,
                                     minimum: 30, maximum: 100, step: 1, unit: "%")
     @Published private(set) var values: [String: Double]
@@ -119,8 +120,10 @@ final class SettingsStore: ObservableObject {
     var onFinderChange: ((Bool, Bool) -> Void)?
     var onAutomaticPauseChange: ((Bool) -> Void)?
 
-    init(themeFolder: URL, defaults: UserDefaults = .standard) throws {
+    init(themeFolder: URL, defaults: UserDefaults = .standard,
+         finderAutomationAvailable: Bool = true, finderEnabledByDefault: Bool = true) throws {
         self.defaults = defaults
+        self.finderAutomationAvailable = finderAutomationAvailable
         self.manifest = try JSONDecoder().decode(
             ThemeManifest.self,
             from: Data(contentsOf: themeFolder.appendingPathComponent("deskland.json"))
@@ -129,7 +132,8 @@ final class SettingsStore: ObservableObject {
         self.parameters = Dictionary(params.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let initialPairs = params.map { ($0.key, $0.initial) }
         self.initialValues = Dictionary(initialPairs, uniquingKeysWith: { first, _ in first })
-        self.finderEnabled = defaults.object(forKey: Self.finderKey) as? Bool ?? true
+        self.finderEnabled = finderAutomationAvailable &&
+            (defaults.object(forKey: Self.finderKey) as? Bool ?? finderEnabledByDefault)
         self.automaticPause = defaults.object(forKey: Self.autoPauseKey) as? Bool ?? true
         var restored = initialValues
         let saved = defaults.dictionary(forKey: Self.preferenceKey) ?? [:]
@@ -165,7 +169,7 @@ final class SettingsStore: ObservableObject {
     }
 
     func setFinderEnabled(_ enabled: Bool) {
-        guard enabled != finderEnabled else { return }
+        guard finderAutomationAvailable, enabled != finderEnabled else { return }
         finderEnabled = enabled
         defaults.set(enabled, forKey: Self.finderKey)
         onValuesChange?(rendererValues, false)
@@ -173,6 +177,7 @@ final class SettingsStore: ObservableObject {
     }
 
     func requestFinderAccess() {
+        guard finderAutomationAvailable else { return }
         if finderEnabled {
             onFinderChange?(true, true)
         } else {
@@ -301,7 +306,7 @@ struct DesktopSettingsView: View {
                                   "sailboat", "hare", "clock"]
     private static let guideSections: [(title: String, paragraphs: [String])] = [
         ("Usa lo sfondo sulla Scrivania", [
-            "AlexEmme Maree trasforma lo sfondo del Mac in una scena animata. Apri il menu con l’icona delle onde nella barra dei menu per scegliere uno sfondo, mettere in pausa l’animazione o aprire le impostazioni.",
+            "Maree Desktop trasforma lo sfondo del Mac in una scena animata. Apri il menu con l’icona delle onde nella barra dei menu per scegliere uno sfondo, mettere in pausa l’animazione o aprire le impostazioni.",
             "Mostra la Scrivania con il gesto del trackpad o con la scorciatoia di macOS, poi fai clic direttamente sullo sfondo. Se il clic richiama le finestre, apri Impostazioni di Sistema → Scrivania e Dock. Per «Fai clic sullo sfondo per mostrare la scrivania», scegli «Solo in Stage Manager» e tieni Stage Manager disattivato."
         ]),
         ("Interagisci con la spiaggia", [
@@ -314,7 +319,7 @@ struct DesktopSettingsView: View {
             "L’onda spinge a riva gli oggetti in mare che incontra. Quelli trascinati svaniscono e altri ricompaiono in punti diversi. Sulla terra possono soccombere solo gli animali e i personaggi raggiunti dall’acqua vicino alla riva."
         ]),
         ("Crea isole e cambia tema", [
-            "Nel tema AlexEmme Beach la costa segue le icone e i widget della Scrivania, come Calendario e Meteo. In «Generale», attiva «Adatta la costa alle icone del Finder» e autorizza Finder se macOS chiede il permesso. Le icone vicine possono condividere la stessa isola.",
+            "Nel tema AlexEmme Beach la costa si adatta ai widget della Scrivania, come Calendario e Meteo. Se in «Generale» trovi «Adatta la costa alle icone del Finder», puoi attivarla e concedere l’accesso quando macOS lo chiede. Le icone vicine possono condividere la stessa isola.",
             "Per aggiungere uno sfondo, scegli «Sfondi» → «Importa temi o sfondi…» dal menu. Puoi importare immagini PNG, JPEG, GIF o WebP, un file di tema o una cartella con un file theme.json. Scegli poi il nome del tema dal menu «Sfondi» o da «Tema attivo» in «Generale». Scegli «Costa fotografica» per una vista aerea statica con orologio e timer."
         ]),
         ("Imposta il timer di concentrazione", [
@@ -382,7 +387,7 @@ struct DesktopSettingsView: View {
 
     private var guide: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("Guida ad AlexEmme Maree").font(.title2.weight(.semibold))
+            Text("Guida ad Maree Desktop").font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             ForEach(Self.guideSections, id: \.title) { section in
                 VStack(alignment: .leading, spacing: 8) {
@@ -421,19 +426,26 @@ struct DesktopSettingsView: View {
             }
             GroupBox("Scrivania") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle(settings.showsImageWallpaper ? "Rileva le icone del Finder" : "Adatta la costa alle icone del Finder", isOn: Binding(
-                        get: { settings.finderEnabled }, set: { settings.setFinderEnabled($0) }
-                    ))
-                    Text(settings.finderStatus.isEmpty
-                         ? "Le icone vicine condividono un’isola. Finché Finder non fornisce le posizioni, vedi un arcipelago dimostrativo."
-                         : settings.finderStatus)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if settings.finderEnabled {
-                        Button("Consenti accesso al Finder", action: settings.requestFinderAccess)
+                    if settings.finderAutomationAvailable {
+                        Toggle(settings.showsImageWallpaper ? "Rileva le icone del Finder" : "Adatta la costa alle icone del Finder", isOn: Binding(
+                            get: { settings.finderEnabled }, set: { settings.setFinderEnabled($0) }
+                        ))
+                        Text(settings.finderStatus.isEmpty
+                             ? "Le icone vicine condividono un’isola. Finché Finder non fornisce le posizioni, vedi un arcipelago dimostrativo."
+                             : settings.finderStatus)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if settings.finderEnabled {
+                            Button("Consenti accesso al Finder", action: settings.requestFinderAccess)
+                        }
+                        Divider()
+                    } else if !settings.showsImageWallpaper {
+                        Text("Questo tema usa i widget visibili o un arcipelago dimostrativo per tracciare la costa.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Divider()
                     Toggle("Sospendi l’animazione quando una finestra copre lo schermo", isOn: Binding(
                         get: { settings.automaticPause }, set: { settings.setAutomaticPause($0) }
                     ))

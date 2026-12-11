@@ -1,12 +1,12 @@
-# AlexEmme Maree
+# Maree Desktop
 
-AlexEmme Maree è uno sfondo animato gratuito per macOS, con sorgente disponibile su GitHub e codice distribuito con licenza GNU GPLv3. Include **AlexEmme Beach**, una spiaggia interattiva che si adatta alle icone e ai widget della Scrivania. Il tema segue il ciclo giorno e notte e include un orologio e un timer di concentrazione. La colonia usa un atlante di corsa originale creato per l’edizione pubblica.
+Maree Desktop è uno sfondo animato gratuito per macOS, con sorgente disponibile su GitHub e codice distribuito con licenza GNU GPLv3. Include **AlexEmme Beach**, una spiaggia interattiva che si adatta alle icone e ai widget della Scrivania. Il tema segue il ciclo giorno e notte e include un orologio e un timer di concentrazione. L’edizione pubblica include un atlante sostitutivo dei conigli.
 
 ## Aprire l’app
 
-Apri il file **AlexEmme Desktop.app** dal Finder. Nella barra dei menu trovi l’icona con le onde di **AlexEmme Maree**. Se l’app è già in esecuzione, riaprila dal Finder per mostrare le impostazioni. [Scarica la versione gratuita per macOS](https://github.com/alexm2407/alexemme-desktop/releases/latest)
+Apri il file **Maree Desktop.app** dal Finder. Nella barra dei menu trovi l’icona con le onde di **Maree Desktop**. Se l’app è già in esecuzione, riaprila dal Finder per mostrare le impostazioni. [Codice e versioni su GitHub](https://github.com/alexm2407/alexemme-desktop/releases)
 
-Nel menu con le onde, **Pausa animazione** ferma la scena corrente, **Disattiva sfondo** mostra lo sfondo di macOS e **Esci da AlexEmme Maree** chiude l’app. Se la scena rimane ferma dopo aver ripreso l’animazione, scegli **Ricarica sfondo**. La voce con il logo AlexEmme, **Guida di AlexEmme Maree…**, apre la guida disponibile anche in **Impostazioni… → Guida**.
+Nel menu con le onde, **Pausa animazione** ferma la scena corrente, **Disattiva sfondo** mostra lo sfondo di macOS e **Esci da Maree Desktop** chiude l’app. Se la scena rimane ferma dopo aver ripreso l’animazione, scegli **Ricarica sfondo**. La voce **Guida di Maree Desktop…** apre la guida disponibile anche in **Impostazioni… → Guida**.
 
 ### Interagire con la spiaggia
 
@@ -70,20 +70,24 @@ Su macOS, la qualità **Bassa** usa fino a 18 fotogrammi al secondo, **Bilanciat
 
 ## Sviluppo locale
 
+Il repository offre gratuitamente il codice sorgente, le risorse pubbliche e gli script di compilazione con licenza GNU GPLv3. Le versioni distribuite come sorgenti si compilano con Xcode.
+
 Il progetto richiede macOS 14 o successivo. Lo sviluppo locale è stato eseguito con Xcode 27.2 su Apple Silicon. Apri [il progetto Xcode](AlexEmmeDesktop.xcodeproj), scegli lo schema **AlexEmmeDesktop**, la destinazione **My Mac** e premi **⌘R**. Per creare l’app di consegna dalla radice del progetto esegui:
 
 ```sh
 ./scripts/build.sh
 ```
 
-L’app compilata finisce in `dist/AlexEmme Desktop.app`. La firma locale ad hoc serve all’uso sul Mac di sviluppo. Per cambiare le impostazioni del renderer modifica `theme/deskland.json`, poi esegui `python3 scripts/update-theme.py` e ricompila. Il tema è incluso nel bundle e WebKit carica i file dalla cartella locale delle risorse.
+L’app compilata finisce in `dist/Maree Desktop.app`. La firma locale ad hoc serve all’uso sul Mac di sviluppo. Per cambiare le impostazioni del renderer modifica `theme/deskland.json`, poi esegui `python3 scripts/update-theme.py` e ricompila. Il tema è incluso nel bundle e WebKit carica i file dalla cartella locale delle risorse.
 
 ## Origine
 
 La scrivania usa il campo di altezze e le palette del tema **Spiaggia**. Le sorgenti vicino alle icone si sommano nel campo costiero originale e la linea di riva si aggiorna con una transizione. In modalità **Giorno**, la palette iniziale riprende il mare turchese, la menta dei bassi fondali e la sabbia avorio del prototipo. Le altre ore modificano gradualmente la luce. [Confronta il sorgente GPL di Spiaggia](https://github.com/BLEZZ0102/Deskland/blob/024cef23eaacf4bcc8a887f55683166a27b32832/prototype/flat.html)
 
-Il sistema di finestre usa API pubbliche AppKit e WebKit. AlexEmme Beach deriva da Deskland Preview. La vista aerea della spiaggia, il dettaglio delle rocce e la texture della sabbia sono immagini generate per questa versione. Il logo nel menu riprende il marchio AlexEmme. L’atlante pubblico dei conigli è generato da scripts/draw-rabbit.swift. [Licenza GPLv3](theme/LICENSE.txt), [attribuzioni](theme/NOTICE.txt)
+Il sistema di finestre usa API pubbliche AppKit e WebKit. AlexEmme Beach deriva da Deskland Preview. La vista aerea della spiaggia, il dettaglio delle rocce e la texture della sabbia sono immagini generate per questa versione. L’icona Maree Desktop e l’atlante pubblico dei conigli sono generati dai sorgenti in `scripts/draw-app-icon.swift` e `scripts/draw-rabbit.swift`. [Licenza GPLv3](theme/LICENSE.txt), [attribuzioni](theme/NOTICE.txt)
 
 Il progetto Mural è stato consultato come riferimento per il posizionamento di una finestra per schermo sotto le icone e per la sospensione. [Architettura di Mural](https://github.com/NoahLaforet/Mural/blob/main/docs/ARCHITECTURE.md)
 
 [Verifiche](VERIFICHE.md) · [Audit del progetto](AUDIT.md)
+
+[Preparazione per il Mac App Store](PREPARAZIONE-STORE.md) · [Distribuzione gratuita e licenza](DISTRIBUZIONE.md) · [Verifica della licenza per lo Store](LICENZA-STORE.md)

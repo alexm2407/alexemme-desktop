@@ -36,10 +36,23 @@ struct ImportedWallpaper: Sendable {
         let image: URL
         let mimeType: String
         let poster: URL?
+        private let bundledResource: Bool
+
+        init(image: URL, mimeType: String, poster: URL?, bundledResource: Bool = false) {
+            self.image = image
+            self.mimeType = mimeType
+            self.poster = poster
+            self.bundledResource = bundledResource
+        }
 
         func data(forPoster: Bool) throws -> Data? {
             guard let url = forPoster ? poster : image else { return nil }
             let limit = forPoster ? WallpaperLibrary.legacyPosterLimit : WallpaperLibrary.imageLimit
+            if bundledResource {
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                return try WallpaperLibrary.readBounded(from: file, limit: limit)
+            }
             return try WallpaperLibrary.readFile(at: url, limit: limit)
         }
 
@@ -96,7 +109,7 @@ struct WallpaperLibrary: Sendable {
         let coast = ImportedWallpaper(
             id: "costa-fotografica",
             manifest: .init(version: 1, name: "Costa fotografica", image: bundledCoast.lastPathComponent),
-            media: .init(image: bundledCoast, mimeType: "image/jpeg", poster: nil)
+            media: .init(image: bundledCoast, mimeType: "image/jpeg", poster: nil, bundledResource: true)
         )
         return [coast] + imported
     }
@@ -111,7 +124,12 @@ struct WallpaperLibrary: Sendable {
             image = try description.image.map { try regularFile(named: $0, in: source) }
         } else if ["json", "alexemmetheme"].contains(source.pathExtension.lowercased()) {
             description = try readManifest(at: source)
+            #if MAREE_STORE || MAREE_STORE_FINDER
+            guard description.image == nil else { throw ImportError.selectThemeFolder }
+            image = nil
+            #else
             image = try description.image.map { try regularFile(named: $0, in: source.deletingLastPathComponent()) }
+            #endif
         } else {
             image = source
             description = .init(version: 1, name: source.deletingPathExtension().lastPathComponent,
@@ -252,8 +270,14 @@ struct WallpaperLibrary: Sendable {
         defer { try? file.close() }
         var metadata = stat()
         guard fstat(descriptor, &metadata) == 0, (metadata.st_mode & S_IFMT) == S_IFREG,
-              (1...off_t(limit)).contains(metadata.st_size),
-              let data = try file.read(upToCount: limit + 1), (1...limit).contains(data.count) else {
+              (1...off_t(limit)).contains(metadata.st_size) else {
+            throw ImportError.invalidSize
+        }
+        return try readBounded(from: file, limit: limit)
+    }
+
+    fileprivate static func readBounded(from file: FileHandle, limit: Int) throws -> Data {
+        guard let data = try file.read(upToCount: limit + 1), (1...limit).contains(data.count) else {
             throw ImportError.invalidSize
         }
         return data
@@ -261,12 +285,14 @@ struct WallpaperLibrary: Sendable {
 
     private enum ImportError: LocalizedError {
         case invalidManifest
+        case selectThemeFolder
         case unsupportedImage
         case invalidSize
 
         var errorDescription: String? {
             switch self {
             case .invalidManifest: return "Scegli una cartella con theme.json oppure un file di tema versione 1 o 2. Il tema deve indicare un’immagine locale o le impostazioni della scena."
+            case .selectThemeFolder: return "Per importare un tema con un’immagine, seleziona la cartella che contiene theme.json e l’immagine."
             case .unsupportedImage: return "Usa un PNG, JPEG, WebP statico o GIF compatibile con i limiti indicati nella guida."
             case .invalidSize: return "Il file è vuoto o supera il limite di dimensione previsto."
             }

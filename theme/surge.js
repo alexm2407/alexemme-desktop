@@ -257,5 +257,5 @@
     }
   }
 
-  window.BeachSurge = { at, beginFrame, coastExposed, inland, undertow, intercepts, capture, carry };
+  window.BeachSurge = { at, beginFrame, coastExposed, inland, undertow, intercepts, capture, carry, release: finish };
 })();

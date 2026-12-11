@@ -55,7 +55,7 @@ final class WallpaperHost: NSObject {
         }
         let entry = themeFolder.appendingPathComponent("index.html")
         guard FileManager.default.isReadableFile(atPath: entry.path) else {
-            onError?("Il file index.html di AlexEmme Maree non è disponibile.")
+            onError?("Il file index.html di Maree Desktop non è disponibile.")
             return
         }
         isRunning = true

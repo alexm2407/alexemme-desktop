@@ -15,10 +15,14 @@ Il carattere è quello di sistema. Non sono incluse dipendenze di terze parti.
 Deskland è citato per attribuzione e compatibilità.
 
 
-Edizione AlexEmme Maree: costa-fotografica.jpg è una vista aerea di una
+Edizione Maree Desktop: costa-fotografica.jpg è una vista aerea di una
 spiaggia dorata. shore-stones.png contiene dettagli isolati delle rocce e
 shore-sand.jpg contiene una texture della sabbia. Le tre immagini sono state
-generate per questa versione. alexemme-logo.png riprende il logo AlexEmme.
+generate per questo progetto. L’icona pubblica originale di Maree Desktop
+è generata da scripts/draw-app-icon.swift.
 
-Edizione pubblica di AlexEmme Maree. L’atlante sostitutivo dei conigli è
+Edizione pubblica di Maree Desktop. L’atlante sostitutivo dei conigli è
 generato da scripts/draw-rabbit.swift e distribuito con il codice in GPLv3.
+
+Modifiche della versione 0.6.1, 11 dicembre 2026: navigazione dei velieri,
+proiezione delle ombre e funzionamento del faro.

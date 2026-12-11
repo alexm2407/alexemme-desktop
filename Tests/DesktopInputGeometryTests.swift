@@ -3,6 +3,14 @@ import Foundation
 @main
 struct DesktopInputGeometryTests {
     @MainActor static func main() {
+        #if MAREE_STORE && !MAREE_STORE_FINDER
+        precondition(!DesktopInput.finderAutomationAvailable && !DesktopInput.finderEnabledByDefault)
+        #elseif MAREE_STORE_FINDER
+        precondition(DesktopInput.finderAutomationAvailable && !DesktopInput.finderEnabledByDefault)
+        #else
+        precondition(DesktopInput.finderAutomationAvailable && DesktopInput.finderEnabledByDefault)
+        #endif
+
         let mainDisplay = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let upperLeftDisplay = CGRect(x: -600, y: -1024, width: 1280, height: 1024)
         let acrossBoundary = CGRect(x: -10, y: -14, width: 35, height: 30)

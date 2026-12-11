@@ -53,6 +53,7 @@ function recorder() {
     },
     drawImage() { Object.assign(figures.at(-1), { type: 'rabbit', alpha: this.globalAlpha }); },
     fill() {}, clearRect() {}, setTransform() {}, beginPath() {}, scale() {}, moveTo() {}, lineTo() {}, stroke() {},
+    createLinearGradient() { return { addColorStop() {} }; },
   };
   return { ctx, start() { figures = []; depth = 0; }, read() { return figures.filter(figure => figure.type !== 'other'); } };
 }

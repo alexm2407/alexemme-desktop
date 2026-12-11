@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Allinea i valori del renderer al manifest usato da AlexEmme Desktop."""
+"""Allinea i valori del renderer al manifest usato da Maree Desktop."""
 import argparse
 import json
 from pathlib import Path

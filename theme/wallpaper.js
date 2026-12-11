@@ -525,7 +525,7 @@ function frame(timestamp) {
     drawFrame(timestamp, staticFrame);
     consecutiveRenderErrors = 0;
   } catch (error) {
-    console.error('Errore di rendering di AlexEmme Maree', error);
+    console.error('Errore di rendering di Maree Desktop', error);
     if (++consecutiveRenderErrors >= 3) {
       canRender = false;
       fallback('Il paesaggio si è fermato. Usa «Ricarica sfondo» nel menu.');
