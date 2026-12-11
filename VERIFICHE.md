@@ -69,6 +69,10 @@
 - Il test WebKit delle palme controlla le fronde e le ombre in cinque varianti e verifica che i cocchi vengano disegnati al terzo clic. Il confronto del framebuffer distingue le rocce emerse e sommerse e conferma che il mare aperto conserva lo stesso aspetto.
 - Nel test su 1.100 × 660 punti, il buffer scende da 1.134.375 a 560.280 pixel con il risparmio energetico. Il renderer in pausa produce zero fotogrammi. La prova si è svolta con il display del Mac in stop, quindi la frequenza della scena a Scrivania visibile resta da misurare.
 
+## AlexEmme Maree 0.5.1
+
+- Il rapporto di arresto della versione 0.4.0 mostra che una notifica sul risparmio energetico aveva fatto chiamare WebKit da un thread secondario. Il test invia la stessa notifica da quel tipo di thread e verifica che la nuova gestione la consegni al thread principale.
+
 ## Ripetere i controlli
 
 Dalla radice del progetto usa gli strumenti di sviluppo di Xcode e Node. L’app distribuita include le risorse necessarie al suo funzionamento.

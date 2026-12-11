@@ -2,6 +2,15 @@ import AppKit
 import CoreGraphics
 import WebKit
 
+// NotificationCenter delivers power changes on the posting thread.
+func observeOnMainActor(_ name: Notification.Name, in center: NotificationCenter,
+                        action: @escaping @MainActor @Sendable (Notification.Name) -> Void) -> NSObjectProtocol {
+    center.addObserver(forName: name, object: nil, queue: nil) { notification in
+        let name = notification.name
+        Task { @MainActor in action(name) }
+    }
+}
+
 /// Owns the desktop windows and the native side of the bundled theme's bridge.
 @MainActor
 final class WallpaperHost: NSObject {
@@ -17,6 +26,8 @@ final class WallpaperHost: NSObject {
     private var blocker: WKContentRuleList?
     private var startup: Task<Void, Never>?
     private var coverageTimer: Timer?
+    private var observations: [(NotificationCenter, NSObjectProtocol)] = []
+    private var observationGeneration = 0
     private var isRunning = false
     private var displaysSleeping = false
     private var systemSleeping = false
@@ -76,8 +87,9 @@ final class WallpaperHost: NSObject {
         startup = nil
         coverageTimer?.invalidate()
         coverageTimer = nil
-        NotificationCenter.default.removeObserver(self)
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        observationGeneration += 1
+        for (center, token) in observations { center.removeObserver(token) }
+        observations.removeAll()
         activePointerDisplay = nil
         for surface in surfaces.values { surface.close() }
         surfaces.removeAll()
@@ -225,25 +237,34 @@ final class WallpaperHost: NSObject {
         return surfaces[CGMainDisplayID()] ?? surfaces.values.first
     }
 
+    private func observe(_ name: Notification.Name, in center: NotificationCenter,
+                         action: @escaping @MainActor @Sendable (WallpaperHost, Notification.Name) -> Void) {
+        let generation = observationGeneration
+        let token = observeOnMainActor(name, in: center) { [weak self] received in
+            guard let self, self.isRunning, self.observationGeneration == generation else { return }
+            action(self, received)
+        }
+        observations.append((center, token))
+    }
+
     private func bindNotifications() {
         let local = NotificationCenter.default
-        local.addObserver(
-            self, selector: #selector(screenParametersChanged(_:)), name: NSApplication.didChangeScreenParametersNotification,
-            object: nil
-        )
+        observe(NSApplication.didChangeScreenParametersNotification, in: local) { host, _ in
+            host.reconcileScreens()
+        }
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
-            local.addObserver(self, selector: #selector(renderPowerStateChanged(_:)), name: name, object: nil)
+            observe(name, in: local) { host, _ in host.renderPowerStateChanged() }
         }
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
-            workspace.addObserver(self, selector: #selector(visibilityMayHaveChanged(_:)), name: name, object: nil)
+            observe(name, in: workspace) { host, _ in host.refreshVisibility() }
         }
         for name in [
             NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
             NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
             NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification
         ] {
-            workspace.addObserver(self, selector: #selector(powerOrSessionChanged(_:)), name: name, object: nil)
+            observe(name, in: workspace) { host, name in host.powerOrSessionChanged(name) }
         }
     }
 
@@ -252,17 +273,15 @@ final class WallpaperHost: NSObject {
         return process.isLowPowerModeEnabled || [.serious, .critical].contains(process.thermalState)
     }
 
-    @objc private func renderPowerStateChanged(_ notification: Notification) {
+    private func renderPowerStateChanged() {
         let reduced = reducesRenderingPower
         for surface in surfaces.values { surface.setReducedPower(reduced) }
     }
 
-    @objc private func screenParametersChanged(_ notification: Notification) { reconcileScreens() }
-    @objc private func visibilityMayHaveChanged(_ notification: Notification) { refreshVisibility() }
     @objc private func coverageTick(_ timer: Timer) { refreshVisibility() }
 
-    @objc private func powerOrSessionChanged(_ notification: Notification) {
-        switch notification.name {
+    private func powerOrSessionChanged(_ notification: Notification.Name) {
+        switch notification {
         case NSWorkspace.screensDidSleepNotification: displaysSleeping = true
         case NSWorkspace.screensDidWakeNotification: displaysSleeping = false
         case NSWorkspace.willSleepNotification: systemSleeping = true

@@ -1,8 +1,9 @@
 import CoreGraphics
+import Foundation
 
 @main
 struct WallpaperCoverageTests {
-    static func main() {
+    @MainActor static func main() async {
         let display = CGRect(x: -1_920, y: -1_080, width: 1_920, height: 1_080)
         let left = CGRect(x: -1_920, y: -1_080, width: 960, height: 1_080)
         let right = CGRect(x: -960, y: -1_080, width: 960, height: 1_080)
@@ -37,7 +38,27 @@ struct WallpaperCoverageTests {
                                                    ownerID: "com.apple.finder"), "Finestra estranea ai widget")
         expect(!WallpaperCoverage.isDesktopWidget(rect: display, layer: iconLayer + 2, iconLayer: iconLayer,
                                                    ownerID: "com.apple.notificationcenterui"), "Pannello grande come lo schermo")
-        print("Verificate la copertura dei monitor e la geometria dei widget della Scrivania.")
+        await checkPowerNotification()
+        print("Verificate copertura, widget e consegna sul thread principale delle notifiche energetiche.")
+    }
+
+    @MainActor private static func checkPowerNotification() async {
+        let center = NotificationCenter()
+        let power = Notification.Name.NSProcessInfoPowerStateDidChange
+        let (deliveries, continuation) = AsyncStream<Bool>.makeStream()
+        let token = observeOnMainActor(power, in: center) { name in
+            MainActor.preconditionIsolated()
+            continuation.yield(Thread.isMainThread && name == power)
+            continuation.finish()
+        }
+        defer { center.removeObserver(token) }
+        await Task.detached {
+            precondition(!Thread.isMainThread, "Notifica emessa da un thread secondario")
+            center.post(name: power, object: nil)
+        }.value
+        for await deliveredOnMain in deliveries {
+            expect(deliveredOnMain, "Notifica energetica consegnata sul thread principale")
+        }
     }
 
     private static func expect(_ test: Bool, _ label: String) {
