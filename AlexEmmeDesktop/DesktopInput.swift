@@ -245,12 +245,19 @@ final class DesktopInput {
     var onClick: ((CGPoint, Int) -> Void)?
     var onStatus: ((String) -> Void)?
 
-    private struct Press {
+    struct Press {
         let point: CGPoint
         let time: TimeInterval
         let startedOnIcon: Bool
         let sequence: Int
         var dragged = false
+
+        var disturbsIconLayout: Bool { dragged || startedOnIcon }
+
+        func acceptsRelease(at release: CGPoint, timestamp: TimeInterval, iconAreas: [CGRect]) -> Bool {
+            !disturbsIconLayout && (0...0.8).contains(timestamp - time) &&
+                DesktopInput.isWithinClickSlop(point, release) && !DesktopInput.hitsIcon(release, in: iconAreas)
+        }
     }
 
     private struct WindowHit {
@@ -261,11 +268,11 @@ final class DesktopInput {
 
     private let finder = FinderDesktop()
     private var enabled = false
-    private var suspended = false
+    private var wallpaperActive = false
+    private var suspended = true
     private var canPoll = false
     private var reading = false
     private var hasGeometry = false
-    private var completeGeometry = false
     private var generation = 0
     private var nextRefresh: TimeInterval = 0
     private var lastSnapshot: TimeInterval = -.infinity
@@ -273,15 +280,12 @@ final class DesktopInput {
     private var rectangles: [CGRect] = []
     private var lastStatus = ""
     private var pulse: Timer?
-    private var pulseInterval: TimeInterval = 0
     private var mouseMonitor: Any?
     private var press: Press?
     private var pressSequence = 0
     private var lastHover: CGPoint?
     private var lastProbePoint: CGPoint?
     private var lastProbeTime: TimeInterval = -.infinity
-    private var blockedUntilRefresh = false
-    private var snapshotDisplays: [CGRect] = []
     private var windowHit: WindowHit?
 
     /// A background recheck never prompts. Pass true only for the user's
@@ -302,6 +306,12 @@ final class DesktopInput {
         updateMonitoring()
     }
 
+    func setWallpaperActive(_ active: Bool) {
+        guard wallpaperActive != active else { return }
+        wallpaperActive = active
+        updateMonitoring()
+    }
+
     func setSuspended(_ suspended: Bool) {
         guard suspended != self.suspended else { return }
         self.suspended = suspended
@@ -309,7 +319,6 @@ final class DesktopInput {
         lastProbePoint = nil
         if !suspended {
             nextRefresh = 0
-            if snapshotDisplays != Self.displayBounds { blockedUntilRefresh = true }
             beginRead()
         }
         updateMonitoring()
@@ -321,7 +330,6 @@ final class DesktopInput {
         windowHit = nil
         lastProbePoint = nil
         guard enabled, !suspended else { return }
-        blockedUntilRefresh = true
         beginRead()
     }
 
@@ -338,10 +346,7 @@ final class DesktopInput {
         islandRects = []
         rectangles = []
         hasGeometry = false
-        completeGeometry = false
         lastSnapshot = -.infinity
-        snapshotDisplays = []
-        blockedUntilRefresh = false
         leave()
     }
 
@@ -396,10 +401,7 @@ final class DesktopInput {
             islandRects = islands
             rectangles = geometry.hitAreas
             hasGeometry = true
-            completeGeometry = geometry.complete
             lastSnapshot = now
-            snapshotDisplays = displays
-            blockedUntilRefresh = false
             if islands.isEmpty {
                 publishStatus("Finder è collegato. Le isole seguiranno le icone quando compaiono sulla Scrivania.")
             } else if geometry.complete {
@@ -412,42 +414,33 @@ final class DesktopInput {
     }
 
     private func pauseUnreliableGeometry() {
-        if hasGeometry, now - lastSnapshot <= 8 {
-            completeGeometry = false
-            blockedUntilRefresh = true
-            leave()
-        } else {
-            clearGeometry()
-        }
+        if !hasGeometry || now - lastSnapshot > 8 { clearGeometry() }
         nextRefresh = now + 2.5
     }
 
     private func updateMonitoring() {
-        if enabled, canPoll, !suspended {
-            let interval: TimeInterval = completeGeometry ? 0.1 : 0.5
-            if pulse == nil || pulseInterval != interval {
-                pulse?.invalidate()
-                let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.tick() }
-                }
-                timer.tolerance = interval / 5
-                RunLoop.main.add(timer, forMode: .common)
-                pulse = timer
-                pulseInterval = interval
+        // Finder supplies exclusion rectangles when available. It does not own the click monitor.
+        if wallpaperActive, mouseMonitor == nil {
+            mouseMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+            ) { [weak self] event in
+                MainActor.assumeIsolated { self?.process(event) }
             }
-            if completeGeometry, mouseMonitor == nil {
-                mouseMonitor = NSEvent.addGlobalMonitorForEvents(
-                    matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
-                ) { [weak self] event in
-                    MainActor.assumeIsolated { self?.process(event) }
-                }
-            } else if !completeGeometry {
-                stopMouseMonitor()
+        } else if !wallpaperActive {
+            stopMouseMonitor()
+        }
+
+        if wallpaperActive, !suspended {
+            guard pulse == nil else { return }
+            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
             }
+            timer.tolerance = 0.025
+            RunLoop.main.add(timer, forMode: .common)
+            pulse = timer
         } else {
             pulse?.invalidate()
             pulse = nil
-            stopMouseMonitor()
             leave()
         }
     }
@@ -461,10 +454,10 @@ final class DesktopInput {
     }
 
     private func tick() {
-        if now >= nextRefresh, press == nil, NSEvent.pressedMouseButtons == 0 {
+        if enabled, now >= nextRefresh, press == nil, NSEvent.pressedMouseButtons == 0 {
             beginRead()
         }
-        guard geometryIsCurrent, NSEvent.pressedMouseButtons == 0 else {
+        guard NSEvent.pressedMouseButtons == 0 else {
             leave()
             return
         }
@@ -483,12 +476,8 @@ final class DesktopInput {
         }
     }
 
-    private var geometryIsCurrent: Bool {
-        completeGeometry && !blockedUntilRefresh && now - lastSnapshot <= 4.5
-    }
-
     private func process(_ event: NSEvent) {
-        guard enabled, !suspended else { return }
+        guard wallpaperActive else { return }
         let point = event.cgEvent?.location ?? Self.quartzPoint(NSEvent.mouseLocation)
         let extraModifiers: NSEvent.ModifierFlags = [.control, .command, .shift, .option]
 
@@ -496,7 +485,7 @@ final class DesktopInput {
         case .leftMouseDown:
             press = nil
             leave()
-            guard geometryIsCurrent, event.modifierFlags.intersection(extraModifiers).isEmpty,
+            guard event.modifierFlags.intersection(extraModifiers).isEmpty,
                   desktopExposed(at: point, fresh: true) else { return }
             pressSequence = (pressSequence + 1) % 1_000_000_000
             let onIcon = insideIcon(point)
@@ -512,15 +501,13 @@ final class DesktopInput {
         case .leftMouseUp:
             let started = press
             press = nil
-            if let started, started.dragged || started.startedOnIcon {
-                blockedUntilRefresh = true
+            if started?.disturbsIconLayout == true {
                 nextRefresh = now + 0.2
                 return
             }
-            guard let started, geometryIsCurrent, (0...0.8).contains(event.timestamp - started.time),
+            guard let started, started.acceptsRelease(at: point, timestamp: event.timestamp, iconAreas: rectangles),
                   event.modifierFlags.intersection(extraModifiers).isEmpty,
-                  Self.isWithinClickSlop(started.point, point),
-                  !insideIcon(point), desktopExposed(at: point, fresh: true) else {
+                  desktopExposed(at: point, fresh: true) else {
                 onPointer?(point, false, false)
                 return
             }
@@ -532,6 +519,10 @@ final class DesktopInput {
     }
 
     private func insideIcon(_ point: CGPoint) -> Bool {
+        Self.hitsIcon(point, in: rectangles)
+    }
+
+    nonisolated static func hitsIcon(_ point: CGPoint, in rectangles: [CGRect]) -> Bool {
         rectangles.contains { $0.insetBy(dx: -4, dy: -4).contains(point) }
     }
 

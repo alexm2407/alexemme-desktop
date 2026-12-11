@@ -2,7 +2,7 @@ import Foundation
 
 @main
 struct DesktopInputGeometryTests {
-    static func main() {
+    @MainActor static func main() {
         let mainDisplay = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let upperLeftDisplay = CGRect(x: -600, y: -1024, width: 1280, height: 1024)
         let acrossBoundary = CGRect(x: -10, y: -14, width: 35, height: 30)
@@ -46,6 +46,20 @@ struct DesktopInputGeometryTests {
         precondition(!DesktopInput.exposesDesktop(windowLayer: 19, iconLayer: iconLevel, ownerID: "com.apple.WindowManager"))
         precondition(DesktopInput.isWithinClickSlop(.zero, CGPoint(x: 3, y: 4)))
         precondition(!DesktopInput.isWithinClickSlop(.zero, CGPoint(x: 4, y: 4)))
-        print("Geometria, destinazione dei clic e tolleranza del trackpad verificate.")
+        // A partial or unavailable Finder read must not swallow a press on a moving object.
+        let water = CGPoint(x: 880, y: 440)
+        let press = DesktopInput.Press(point: water, time: 10, startedOnIcon: false, sequence: 12)
+        precondition(press.acceptsRelease(at: water, timestamp: 10.1, iconAreas: []))
+        precondition(press.acceptsRelease(at: water, timestamp: 10.1, iconAreas: partial.hitAreas))
+        precondition(!press.acceptsRelease(at: water, timestamp: 11, iconAreas: []))
+        precondition(!press.acceptsRelease(at: CGPoint(x: 886, y: 440), timestamp: 10.1, iconAreas: []))
+        let arrivingIcon = CGRect(x: 872, y: 432, width: 16, height: 16)
+        precondition(!press.acceptsRelease(at: water, timestamp: 10.1, iconAreas: [arrivingIcon]))
+        let iconPress = DesktopInput.Press(point: water, time: 10, startedOnIcon: true, sequence: 13)
+        precondition(!iconPress.acceptsRelease(at: water, timestamp: 10.1, iconAreas: []))
+        var drag = press
+        drag.dragged = true
+        precondition(!drag.acceptsRelease(at: water, timestamp: 10.1, iconAreas: []))
+        print("Geometria, clic con dati Finder parziali o assenti e protezione degli oggetti della Scrivania verificati.")
     }
 }

@@ -4,13 +4,14 @@
 const kayaks = [];
 const kayakDepth = (x, y) => -curS(x, y);
 const kayakClear = (x, y) => inScreen(x, y, 25) && worldClear(x, y, 25);
+const kayakPassage = (x, y) => kayakClear(x, y) && curS(x, y) > 55;
 const kayakStrokeDuration = 1.16;
 const kayakVisualScale = 0.87;
 function spawnKayak() {
   for (let t = 0; t < 400; t++) {
     const x = 60 + Math.random() * (W - 120), y = 60 + Math.random() * (H - 120);
     if (curS(x, y) > 130 && worldClear(x, y, 35) && kayaks.every(k => Math.hypot(k.x - x, k.y - y) > 160))
-      return { x, y, h: Math.random() * Math.PI * 2, v: 7 + Math.random() * 4, ph: Math.random() * 6,
+      return { x, y, h: Math.random() * Math.PI * 2, v: 11 + Math.random() * 5, ph: Math.random() * 6,
         wander: Math.random() * 100, fade: 0, opacity: 0 };
   }
   return null;
@@ -27,18 +28,20 @@ function kayakActionAt(x, y, includeShadow = false) {
   const offsetY = includeShadow ? 13 : 0;
   for (let i = kayaks.length - 1; i >= 0; i--) {
     const boat = kayaks[i], dx = x - boat.x - offsetX, dy = y - boat.y - offsetY;
-    if ((boat.opacity ?? 1) < 0.4 || dx * dx + dy * dy > (30 * kayakVisualScale) ** 2) continue;
+    if ((boat.opacity ?? 1) < 0.3 || dx * dx + dy * dy > 29 ** 2) continue;
     const cosine = Math.cos(boat.h), sine = Math.sin(boat.h);
     const forward = (dx * cosine + dy * sine) / kayakVisualScale;
     const across = (dy * cosine - dx * sine) / kayakVisualScale;
-    const onHull = (forward / 27) ** 2 + (across / 9) ** 2 <= 1;
+    const onHull = (forward / 28) ** 2 + (across / 10) ** 2 <= 1;
     const paddle = Math.PI / 2 + Math.sin(boat.ph) * 0.55;
     const alongPaddle = (forward - 0.5) * Math.cos(paddle) + across * Math.sin(paddle);
     const acrossPaddle = across * Math.cos(paddle) - (forward - 0.5) * Math.sin(paddle);
-    if (!onHull && (Math.abs(alongPaddle) > 19 || Math.abs(acrossPaddle) > 5.5)) continue;
+    if (!onHull && (Math.abs(alongPaddle) > 20 || Math.abs(acrossPaddle) > 6)) continue;
+    const side = Math.abs(across) > 3 ? -across : cosine * (H / 2 - boat.y) - sine * (W / 2 - boat.x);
     return () => {
-      if (!kayaks.includes(boat) || (boat.opacity ?? 1) < 0.4) return false;
-      boat.strokeAge ??= 0;
+      if (!kayaks.includes(boat) || (boat.opacity ?? 1) < 0.3) return false;
+      boat.clickTurn = side < 0 ? -1 : 1;
+      boat.strokeAge = 0;
       return true;
     };
   }
@@ -55,6 +58,16 @@ function paddleStrength(boat, dt) {
   if (boat.strokeAge < kayakStrokeDuration) return Math.sin(Math.PI * boat.strokeAge / kayakStrokeDuration);
   boat.strokeAge = null;
   return 0;
+}
+
+// By AlexEmme
+function kayakClickCourse(boat, side) {
+  for (const offset of [1, -1, 0.58, -0.58, 1.52, -1.52]) {
+    const heading = boat.h + side * offset * Math.PI / 3;
+    const x = Math.cos(heading), y = Math.sin(heading);
+    if ([26, 50, 76].every(distance => kayakPassage(boat.x + x * distance, boat.y + y * distance))) return heading;
+  }
+  return null;
 }
 
 function stepKayaks(dt, surge = null, waveStep = dt) {
@@ -75,6 +88,7 @@ function stepKayaks(dt, surge = null, waveStep = dt) {
       if (drift) {
         drift.heading = k.h;
         k.waveDrift = drift;
+        k.clickHeading = null;
         k.fade = null;
       }
     }
@@ -92,19 +106,29 @@ function stepKayaks(dt, surge = null, waveStep = dt) {
       plans[i] = null;
       continue;
     }
+    if (k.clickTurn) {
+      k.clickHeading = kayakClickCourse(k, k.clickTurn);
+      k.clickTurn = 0;
+    }
     let heading = k.h;
     const ax = k.x + Math.cos(k.h) * 70, ay = k.y + Math.sin(k.h) * 70;
-    const margin = ax < 40 || ay < 40 || ax > W - 40 || ay > H - 40 || !worldClear(ax, ay, 40);
-    if (curS(ax, ay) < 150 || margin) {
-      // 转向更深的水 / 画面中间
-      let gx = curS(k.x + 10, k.y) - curS(k.x - 10, k.y), gy = curS(k.x, k.y + 10) - curS(k.x, k.y - 10);
-      if (margin) { gx += (W / 2 - k.x) * 0.02; gy += ((H) / 2 - k.y) * 0.02; }
-      let d = Math.atan2(gy, gx) - k.h;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      heading += Math.sign(d) * Math.min(Math.abs(d), 0.7 * dt);
-    } else {
-      k.wander += dt * 0.3;
-      heading += (vnoise(k.wander, i * 10) - 0.5) * 0.25 * dt;
+    const margin = !inScreen(ax, ay, 40) || !worldClear(ax, ay, 40);
+    if (k.clickHeading != null) {
+      heading = turnToward(k.h, k.clickHeading, 1.05 * dt);
+      if (!kayakPassage(k.x + Math.cos(heading) * 22, k.y + Math.sin(heading) * 22)) {
+        k.clickHeading = null;
+        heading = k.h;
+      }
+    }
+    if (k.clickHeading == null) {
+      if (curS(ax, ay) < 75 || margin) {
+        let gx = curS(k.x + 10, k.y) - curS(k.x - 10, k.y), gy = curS(k.x, k.y + 10) - curS(k.x, k.y - 10);
+        if (margin) { gx += (W / 2 - k.x) * 0.02; gy += (H / 2 - k.y) * 0.02; }
+        if (Math.hypot(gx, gy) > 0.001) heading = turnToward(k.h, Math.atan2(gy, gx), 0.9 * dt);
+      } else {
+        k.wander += dt * 0.3;
+        heading += (vnoise(k.wander, i * 10) - 0.5) * 0.25 * dt;
+      }
     }
     const fx = Math.cos(k.h), fy = Math.sin(k.h);
     let steerX = Math.cos(heading), steerY = Math.sin(heading), speed = 1, avoiding = false;
@@ -158,12 +182,15 @@ function stepKayaks(dt, surge = null, waveStep = dt) {
   }
   for (let i = kayaks.length - 1; i >= 0; i--) {
     const k = kayaks[i], plan = plans[i];
-    if (plan) {
-      k.h = plan.h;
-      k.x += plan.dx;
-      k.y += plan.dy;
+    if (!plan) continue;
+    k.h = plan.h;
+    if (k.clickHeading != null && Math.abs(k.h - k.clickHeading) < 0.001) k.clickHeading = null;
+    const x = k.x + plan.dx, y = k.y + plan.dy;
+    if (kayakClear(x, y) && curS(x, y) >= 40) {
+      k.x = x;
+      k.y = y;
     }
-    if (plan && (curS(k.x, k.y) < 40 || !worldClear(k.x, k.y, 25))) {
+    if (curS(k.x, k.y) < 40 || !kayakClear(k.x, k.y)) {
       const replacement = spawnKayak();
       if (replacement) kayaks[i] = replacement;
       else kayaks.splice(i, 1);

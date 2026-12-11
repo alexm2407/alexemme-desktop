@@ -164,17 +164,26 @@ final class WallpaperHost: NSObject {
     }
 
     func prepareClick(atQuartzPoint point: CGPoint, sequence: Int) {
-        guard let surface = surface(atQuartzPoint: point), !surface.paused else { return }
+        guard let surface = clickableSurface(atQuartzPoint: point) else { return }
         let local = surface.themePoint(from: point)
         guard !surface.blocksInteraction(at: local) else { return }
         surface.sendPress(local, sequence: sequence)
     }
 
     func click(atQuartzPoint point: CGPoint, sequence: Int) {
-        guard let surface = surface(atQuartzPoint: point), !surface.paused else { return }
+        guard let surface = clickableSurface(atQuartzPoint: point) else { return }
         let local = surface.themePoint(from: point)
         guard !surface.blocksInteraction(at: local) else { return }
         surface.sendClick(local, sequence: sequence)
+    }
+
+    private func clickableSurface(atQuartzPoint point: CGPoint) -> WallpaperSurface? {
+        guard isRunning, !isManuallyPaused, !isSystemPaused,
+              let surface = surface(atQuartzPoint: point) else { return nil }
+        // The global monitor has already confirmed that the click reaches the desktop.
+        // Refresh before the next timer tick when Finder has just revealed it.
+        if surface.paused { refreshVisibility() }
+        return !surface.paused && surface.isInitialized ? surface : nil
     }
 
     func performTimerAction(_ action: String) {

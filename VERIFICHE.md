@@ -73,6 +73,12 @@
 
 - Il rapporto di arresto della versione 0.4.0 mostra che una notifica sul risparmio energetico aveva fatto chiamare WebKit da un thread secondario. Il test invia la stessa notifica da quel tipo di thread e verifica che la nuova gestione la consegni al thread principale.
 
+## AlexEmme Maree 0.5.2
+
+- Verificati la prua orientata lungo la rotta, il moto in diagonale, la velocità di crociera, l’aggiramento degli ostacoli e l’orientamento durante lo tsunami.
+- In WebKit, il clic in due tempi aggancia lo scafo o il pellicano anche quando il bersaglio si sposta prima del rilascio. Nello scenario di prova le rotte hanno cambiato direzione di circa 60° per il veliero, 58° per la canoa e 111° per il pellicano. Il test confronta le posizioni effettivamente disegnate con le traiettorie senza clic.
+- Il test nativo della geometria verifica i clic in mare con dati Finder completi, parziali o assenti e l’esclusione di icone e trascinamenti.
+
 ## Ripetere i controlli
 
 Dalla radice del progetto usa gli strumenti di sviluppo di Xcode e Node. L’app distribuita include le risorse necessarie al suo funzionamento.
@@ -103,6 +109,7 @@ swiftc -parse-as-library Tests/NativeThemeSmoke.swift -o /tmp/alexemme-native-sm
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-depth-order.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-palms-mesh.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-desktop-targets.js
+/tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-routes.js
 /tmp/alexemme-native-smoke 'dist/AlexEmme Desktop.app/Contents/Resources/theme' Tests/native-coast-materials.js
 ```
 

@@ -24,7 +24,10 @@ function fixture(flags, terrain = shoreline) {
   const alphaStack = [];
   const ctx = {
     globalAlpha: 1,
-    save() { alphaStack.push(this.globalAlpha); objects.push({ ellipse: [], lines: [] }); },
+    save() {
+      if (!alphaStack.length) objects.push({ ellipse: [], lines: [], angles: [] });
+      alphaStack.push(this.globalAlpha);
+    },
     restore() { this.globalAlpha = alphaStack.pop(); },
     clearRect() {}, setTransform() {}, beginPath() {}, moveTo() {}, closePath() {}, fill() {},
     translate(x, y) {
@@ -33,7 +36,7 @@ function fixture(flags, terrain = shoreline) {
     stroke() { if (this.strokeStyle?.startsWith('rgba(231,251,242,')) ripples++; },
     lineTo(x, y) { if (alphaStack.length) objects.at(-1).lines.push([x, y, this.globalAlpha]); },
     ellipse(x, y) { if (alphaStack.length) objects.at(-1).ellipse.push([x, y, this.globalAlpha]); },
-    rotate(angle) { if (alphaStack.length) objects.at(-1).angle = angle; },
+    rotate(angle) { if (alphaStack.length) objects.at(-1).angles.push(angle); },
     scale() {},
     createLinearGradient(x, y, endX, endY) {
       beamAngles.push(Math.atan2((endY - y) / 0.52, endX - x));
@@ -50,6 +53,7 @@ function fixture(flags, terrain = shoreline) {
       return { objects, beamAngles, beams: beamAngles.length, ripples };
     },
     click(x, y, choices = {}) { return scene.click(x, y, { ...settings, ...choices }); },
+    objectAt(x, y, shadow = false) { return scene.objectActionAt(x, y, settings, shadow); },
     cover(rectangles) { scene.setExclusions(rectangles); },
   };
 }
@@ -71,18 +75,74 @@ const snapping = crab.draw(0.27).objects[0];
 assert(snapping.ellipse.some(([x, y]) => Math.abs(x) > 5 && y < -6.5), 'Il granchio alza le chele.');
 assert(Math.hypot(snapping.x - idleCrab.x, snapping.y - idleCrab.y) > 3, 'Il granchio scatta.');
 
-const sailboat = fixture({ sailboats: 1 });
-const sailboatPlain = fixture({ sailboats: 1 });
+const sailSetting = { sailboats: 1, sailboatSpeed: 38 };
+const openSea = () => -120;
+const sailboat = fixture(sailSetting, openSea);
+const sailboatPlain = fixture(sailSetting, openSea);
 const idleBoat = sailboat.draw(0).objects[0];
 sailboatPlain.draw(0);
-assert.equal(sailboat.click(idleBoat.x, idleBoat.y - 3), true);
-const tacking = sailboat.draw(0.28);
-assert.equal(tacking.ripples, 0, 'Il clic è consumato dalla barca.');
-const unclicked = sailboatPlain.draw(0.28).objects[0];
-const trim = Math.abs(tacking.objects[0].angle - unclicked.angle);
-assert(trim >= 0.018 && trim <= 0.085, 'Il veliero corregge dolcemente l’assetto alla pressione.');
-assert(Math.hypot(tacking.objects[0].x - unclicked.x, tacking.objects[0].y - unclicked.y) < 1,
-  'Il clic non sposta il veliero fuori rotta.');
+const center = idleBoat.angles[0];
+const bowX = idleBoat.x + Math.cos(center) * 16;
+const bowY = idleBoat.y + Math.sin(center) * 16;
+assert(sailboat.objectAt(bowX, bowY), 'La zona cliccabile segue la prua ruotata.');
+const shadowX = idleBoat.x + Math.cos(center) * 17 - Math.sin(center) * 4;
+const shadowY = idleBoat.y + Math.sin(center) * 17 + Math.cos(center) * 4;
+assert(sailboat.objectAt(shadowX, shadowY, true), 'La zona cliccabile segue anche l’ombra ruotata.');
+assert.equal(sailboat.click(idleBoat.x, idleBoat.y - 20), true, 'Anche l’albero è cliccabile.');
+let previousBoat = idleBoat;
+let totalDistance = 0;
+const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+for (let frame = 1; frame <= 82; frame++) {
+  const time = frame / 30;
+  const { objects, ripples } = sailboat.draw(time);
+  const tackingBoat = objects[0];
+  const plainBoat = sailboatPlain.draw(time).objects[0];
+  assert.equal(ripples, 0, 'Il clic è consumato dalla barca.');
+  const dx = tackingBoat.x - previousBoat.x, dy = tackingBoat.y - previousBoat.y;
+  const distance = Math.hypot(dx, dy);
+  const [bow, mast] = tackingBoat.angles;
+  assert(distance > 0 && distance < 1.2, 'Il veliero avanza senza saltare.');
+  assert(Math.abs(angleDelta(bow, Math.atan2(dy, dx))) < 0.001, 'La prua segue lo spostamento reale.');
+  assert(Math.abs(mast) < 0.17, 'L’albero resta diritto e accenna solo una leggera inclinazione.');
+  assert(Math.abs(angleDelta(previousBoat.angles[0], bow)) < 0.056, 'La prua vira progressivamente.');
+  if (frame === 82) {
+    assert(Math.abs(angleDelta(plainBoat.angles[0], bow)) > 0.60, 'La virata persiste oltre la reazione al clic.');
+    assert(Math.hypot(tackingBoat.x - plainBoat.x, tackingBoat.y - plainBoat.y) > 25, 'La barca prende un’altra rotta.');
+  }
+  totalDistance += distance;
+  previousBoat = tackingBoat;
+}
+assert(totalDistance > 60, 'La velocità del veliero è ben visibile.');
+
+const channelBoat = fixture(sailSetting, openSea);
+const channelStart = channelBoat.draw(0).objects[0];
+const channelHeading = channelStart.angles[0];
+const block = {
+  x: channelStart.x + Math.cos(channelHeading) * 92 - 29,
+  y: channelStart.y + Math.sin(channelHeading) * 92 - 29,
+  width: 58, height: 58,
+};
+channelBoat.cover([block]);
+let position = channelStart, movingFrames = 0, diverted = false, crossingDiagonal = false;
+for (let frame = 1; frame <= 360; frame++) {
+  const vessel = channelBoat.draw(frame / 30).objects[0];
+  assert(vessel, 'Il veliero resta visibile quando incontra un ostacolo.');
+  assert(vessel.x < block.x - 25 || vessel.x > block.x + block.width + 25 ||
+    vessel.y < block.y - 25 || vessel.y > block.y + block.height + 25,
+  'Il veliero rispetta la distanza dall’ostacolo.');
+  const dx = vessel.x - position.x, dy = vessel.y - position.y;
+  const distance = Math.hypot(dx, dy);
+  assert(distance < 1.2, 'La correzione della rotta non teletrasporta il veliero.');
+  if (distance > 0) {
+    movingFrames++;
+    const [bow] = vessel.angles;
+    assert(Math.abs(angleDelta(bow, Math.atan2(dy, dx))) < 0.001);
+    crossingDiagonal ||= Math.abs(dy) > distance * 0.35 && Math.abs(dx) > distance * 0.35;
+  }
+  diverted ||= Math.abs(angleDelta(channelHeading, vessel.angles[0])) > 0.85;
+  position = vessel;
+}
+assert(movingFrames > 310 && diverted && crossingDiagonal, 'Il veliero aggira l’ostacolo anche in diagonale.');
 
 const lighthouse = fixture({ lighthouse: 1 });
 const idleBeacon = lighthouse.draw(0);

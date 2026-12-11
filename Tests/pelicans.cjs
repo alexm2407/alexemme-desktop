@@ -54,6 +54,33 @@ scene.layout(environment, settings);
 
 const flightBodies = () => recording.filter(entry => entry.scale === 0.53);
 const flightShadows = () => recording.filter(entry => Math.abs(entry.scale - 0.53 * 0.72) < 0.001);
+const angleBetween = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+
+function frameBird(time, values, activeScene = scene, surge = null) {
+  recording = [];
+  activeScene.draw(time, values, light, -1, surge);
+  return flightBodies()[0];
+}
+
+function followBird(start, settings, seconds, activeScene = scene) {
+  const positions = [];
+  for (let frame = 1; frame <= Math.round(seconds * 30); frame++) {
+    const position = frameBird(start + frame / 30, settings, activeScene);
+    assert(position, 'Il pellicano resta visibile durante la virata.');
+    const previousPosition = positions.at(-1);
+    if (previousPosition) {
+      const step = Math.hypot(position.x - previousPosition.x, position.y - previousPosition.y);
+      assert(step < 2.6, 'La virata non sposta istantaneamente il pellicano.');
+      assert(angleBetween(position.heading, previousPosition.heading) < 0.10, 'La virata non salta di colpo.');
+      if (step > 0.1) {
+        const course = Math.atan2(position.y - previousPosition.y, position.x - previousPosition.x);
+        assert(angleBetween(position.heading, course) < 0.02, 'Il becco indica la direzione di spostamento.');
+      }
+    }
+    positions.push(position);
+  }
+  return positions;
+}
 
 let previous = [];
 let directionMatches = 0;
@@ -115,41 +142,88 @@ recording = [];
 scene.draw(96, { ...settings, pelicans: 0 }, light);
 assert.equal(recording.length, 0);
 
-const still = { ...settings, pelicanCount: 1, pelicanSpeed: 0 };
-scene.layout(environment, still);
-recording = [];
-scene.draw(97, still, light);
-const initial = flightBodies()[0], initialShadow = flightShadows()[0];
-assert.equal(scene.clickBird(initial.x, initial.y, { ...still, birdInteractions: 0 }), false);
-assert.equal(scene.clickBird(initial.x, initial.y, { ...still, interactiveEffects: 0 }), false);
-assert.equal(scene.clickBird(initial.x + 23, initial.y, still), false, 'La zona interattiva segue la nuova scala');
-assert.equal(scene.birdActionAt(initialShadow.x, initialShadow.y, still), null,
+const solo = { ...settings, pelicanCount: 1, pelicanSpeed: 48 };
+scene.layout(environment, solo);
+const initial = frameBird(97, solo), initialShadow = flightShadows()[0];
+assert.equal(scene.clickBird(initial.x, initial.y, { ...solo, birdInteractions: 0 }), false);
+assert.equal(scene.clickBird(initial.x, initial.y, { ...solo, interactiveEffects: 0 }), false);
+assert.equal(scene.clickBird(initial.x + 23, initial.y, solo), false, 'La zona interattiva segue la nuova scala');
+assert.equal(scene.birdActionAt(initialShadow.x, initialShadow.y, solo), null,
   'Il clic nell’ombra non sposta il corpo col puntatore');
-const shadowClick = scene.birdActionAt(initialShadow.x, initialShadow.y, still, true);
+const shadowClick = scene.birdActionAt(initialShadow.x, initialShadow.y, solo, true);
 assert.equal(shadowClick?.(), true, 'Anche l’ombra del pellicano accetta il clic');
-recording = [];
-scene.draw(97.24, still, light);
-const startled = flightBodies()[0];
+const afterShadow = followBird(97, solo, 2.3);
+const turning = afterShadow[7], cruising = afterShadow.at(-1);
 assert.notDeepEqual(initialShadow.points, flightShadows()[0].points, 'Il battito cambia anche la sagoma proiettata');
-const dodgeDistance = Math.hypot(startled.x - initial.x, startled.y - initial.y);
-assert(dodgeDistance > 4 && dodgeDistance <= 13, 'Scarto breve su un percorso libero');
-assert(Math.abs(startled.heading - initial.heading) > 0.06, 'Inclinazione durante lo scarto');
-assert(terrain(startled.x, startled.y) <= -38, 'Lo scarto rimane sopra l’acqua');
-assert((Math.abs(startled.wings[0]) + startled.wings[1]) < 1.77, 'Breve battito d’ali');
-assert.equal(scene.clickBird(startled.x, startled.y, still), true, 'Il secondo clic viene consumato');
-recording = [];
-scene.draw(98.07, still, light);
-assert(Math.hypot(flightBodies()[0].x - initial.x, flightBodies()[0].y - initial.y) < 0.01,
-  'Un altro clic non prolunga la reazione');
+assert(angleBetween(turning.heading, initial.heading) > 0.25, 'La virata è già riconoscibile nei primi fotogrammi.');
+assert(terrain(turning.x, turning.y) <= -38, 'La virata rimane sopra l’acqua.');
+assert((Math.abs(turning.wings[0]) + turning.wings[1]) < 1.77, 'Il pellicano batte brevemente le ali mentre vira.');
+assert(angleBetween(cruising.heading, initial.heading) > 0.95, 'La rotta resta cambiata dopo la fine del battito.');
+const acrossFirstRoute = -(cruising.x - initial.x) * Math.sin(initial.heading)
+  + (cruising.y - initial.y) * Math.cos(initial.heading);
+assert(Math.abs(acrossFirstRoute) > 38, 'Il volo prosegue lontano dalla rotta precedente.');
+
+const beak = { x: cruising.x + Math.cos(cruising.heading) * 11, y: cruising.y + Math.sin(cruising.heading) * 11 };
+const heldClick = scene.birdActionAt(beak.x, beak.y, solo);
+assert(heldClick, 'Il becco disegnato risponde al clic.');
+const release = followBird(99.3, solo, 0.65).at(-1);
+assert(Math.hypot(release.x - cruising.x, release.y - cruising.y) > 14, 'Il bersaglio si è spostato tra pressione e rilascio.');
+assert.equal(heldClick(), true, 'Il rilascio attiva lo stesso pellicano anche dopo lo spostamento.');
+const afterBody = followBird(99.95, solo, 1.5).at(-1);
+assert(angleBetween(afterBody.heading, release.heading) > 0.75, 'Anche il clic sul corpo cambia rotta.');
 assert.equal(rippleStrokes, 0, 'Un clic sul pellicano non crea increspature');
-scene.setExclusions([...exclusions, { x: initial.x - 2, y: initial.y - 2, width: 4, height: 4 }]);
-assert.equal(scene.clickBird(initial.x, initial.y, still), false, 'Esclusione immediata del clic coperto');
+scene.setExclusions([...exclusions, { x: afterBody.x - 2, y: afterBody.y - 2, width: 4, height: 4 }]);
+assert.equal(scene.clickBird(afterBody.x, afterBody.y, solo), false, 'Esclusione immediata del clic coperto');
+
+const edgeScene = sandbox.window.BeachScenery.create({ width: 0, height: 0, getContext: () => ctx });
+const narrowSea = { width: 440, height: 340, terrain: () => -120, exclusions: [] };
+edgeScene.layout(narrowSea, solo);
+let edgeTime, edgeBird;
+for (let frame = 1; frame < 3600 && !edgeBird; frame++) {
+  const bird = frameBird(frame / 30, solo, edgeScene);
+  const c = Math.cos(bird.heading), s = Math.sin(bird.heading);
+  if ((bird.x < 45 && c < -0.18) || (bird.x > narrowSea.width - 45 && c > 0.18)
+      || (bird.y < 45 && s < -0.18) || (bird.y > narrowSea.height - 45 && s > 0.18)) {
+    edgeTime = frame / 30;
+    edgeBird = bird;
+  }
+}
+assert(edgeBird, 'Il test ha raggiunto un pellicano in volo verso il bordo.');
+assert.equal(edgeScene.clickBird(edgeBird.x, edgeBird.y, solo), true);
+const edgeTurn = followBird(edgeTime, solo, 1.6, edgeScene);
+assert(edgeTurn.every(bird => bird.x >= 16 && bird.x <= narrowSea.width - 16
+  && bird.y >= 16 && bird.y <= narrowSea.height - 16), 'La virata resta all’interno del mare visibile.');
+assert(angleBetween(edgeTurn.at(-1).heading, edgeBird.heading) > 0.75, 'Anche al bordo cambia rotta.');
+assert(Math.hypot(edgeTurn.at(-1).x - edgeBird.x, edgeTurn.at(-1).y - edgeBird.y) > 27, 'Il pellicano prosegue il volo al bordo.');
+
+const quietScene = sandbox.window.BeachScenery.create({ width: 0, height: 0, getContext: () => ctx });
+const still = { ...solo, pelicanSpeed: 0 };
+quietScene.layout(environment, still);
+const idle = frameBird(1, still, quietScene);
+assert(quietScene.clickBird(idle.x, idle.y, still), 'Il clic è attivo anche con la velocità impostata a zero.');
+const idleResponse = followBird(1, still, 1.8, quietScene).at(-1);
+const idleAgain = frameBird(3.2, still, quietScene);
+assert(Math.hypot(idle.x - idleResponse.x, idle.y - idleResponse.y) > 20, 'La virata sposta il pellicano.');
+assert(Math.hypot(idleResponse.x - idleAgain.x, idleResponse.y - idleAgain.y) < 0.01,
+  'Con velocità zero, il pellicano rimane dove termina la virata.');
+
+const waveScene = sandbox.window.BeachScenery.create({ width: 0, height: 0, getContext: () => ctx });
+const ignoreClicks = { ...solo, interactiveEffects: 0 };
+waveScene.layout(narrowSea, ignoreClicks);
+const beforeWave = frameBird(10, ignoreClicks, waveScene);
+const warning = { warning: true, crest: 120 };
+let afterWave = beforeWave;
+for (let frame = 1; frame <= 45; frame++) {
+  afterWave = frameBird(10 + frame / 30, ignoreClicks, waveScene, warning);
+}
+assert(angleBetween(afterWave.heading, beforeWave.heading) > 0.8,
+  'Lo tsunami provoca una virata anche con gli effetti del puntatore spenti.');
 
 const ground = { ...settings, pelicans: 0, walkers: 1, walkerCount: 3, crabs: 1, crabCount: 3 };
 scene.layout(environment, ground);
 recording = [];
-scene.draw(99, ground, light);
+scene.draw(102, ground, light);
 assert.equal(recording.filter(item => item.scale === 1).length, 3, 'Passeggiatori alla scala originaria');
 assert.equal(recording.filter(item => item.scale === 0.43).length, 3, 'Granchi al 43% della scala originaria');
 
-console.log('Pellicani e granchi: proporzioni, profili, traiettorie indipendenti, ombre proiettate, virate, ostacoli e reazione al clic verificati.');
+console.log('Pellicani e granchi: proporzioni, traiettorie indipendenti, ombre, cambio di rotta al clic e virata al bordo verificati.');

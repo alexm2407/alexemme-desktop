@@ -14,7 +14,7 @@ I conigli partono da due. Gli adulti si avvicinano e nascono cuccioli quando tro
 
 Gli alligatori inseguono brevemente chi passeggia sulla sabbia e poi si immergono. I passeggiatori riescono sempre a sfuggire all’alligatore. Puoi attivarli o disattivarli in **Animali e passeggiatori → Mostra alligatori**. In mare si vedono a tratti le pinne e le sagome degli squali, pesci che saltano e razze che risalgono i bassi fondali prima di tornare al largo.
 
-Fai clic su fauna, passeggiatori, imbarcazioni, palme o faro per provocare una reazione. Puoi fare clic anche sulle ombre proiettate. Le barche accennano una virata, i kayak una pagaiata e il faro inverte il senso di rotazione della luce. Un clic su una palma fa oscillare le fronde e la loro ombra. Tre clic rapidi consecutivi sulla stessa palma fanno cadere le noci di cocco. Se cadono in mare, vedrai gli schizzi e i cerchi sull’acqua.
+Fai clic su fauna, passeggiatori, imbarcazioni, palme o faro per provocare una reazione. Puoi fare clic anche sulle ombre proiettate. Velieri, canoe e pellicani virano e seguono una nuova rotta. La prua segue lo spostamento delle imbarcazioni e il faro inverte il senso di rotazione della luce. Un clic su una palma fa oscillare le fronde e la loro ombra. Tre clic rapidi consecutivi sulla stessa palma fanno cadere le noci di cocco. Se cadono in mare, vedrai gli schizzi e i cerchi sull’acqua.
 
 Un clic in acqua libera produce un’increspatura. I pellicani volano su rotte indipendenti e passano davanti alle imbarcazioni, con ombre che seguono il battito delle ali. Per usare i clic, attiva **Effetti del puntatore** in **Preset e prestazioni**. Per i clic su gabbiani e pellicani, attiva anche **Reazione degli uccelli al clic** in **Animali e passeggiatori**.
 
@@ -34,7 +34,7 @@ In **Impostazioni di Sistema → Scrivania e Dock**, nella sezione **Scrivania e
 
 ### Costa adattiva
 
-Dal menu con le onde apri **Isole dalle icone…**. In **Generale**, usa **Consenti accesso al Finder** e decidi nel dialogo di Automazione di macOS. L’app legge la geometria delle icone per adattare la costa e inoltrare i clic soltanto dove il desktop è libero. I file e i clic originali restano gestiti dal Finder.
+Dal menu con le onde apri **Isole dalle icone…**. In **Generale**, usa **Consenti accesso al Finder** e decidi nel dialogo di Automazione di macOS. L’app legge la geometria delle icone per adattare la costa. I clic sullo sfondo restano disponibili anche quando la lettura delle icone è temporaneamente incompleta. Le finestre, il Dock, i widget e le zone occupate dalle icone rilevate mantengono la priorità.
 
 La costa presenta sabbia asciutta e bagnata e piccoli gruppi di rocce affioranti o visibili nei bassi fondali. Ogni icona isolata può generare un’isola. Anche i widget nativi della Scrivania, come Calendario e Meteo, contribuiscono alla forma della costa. Oggetti vicini condividono la stessa terra e la costa si rimodella quando li sposti. L’orologio e il timer dell’app lasciano spazio ai widget di macOS. Quando manca l’accesso al Finder o le posizioni disponibili sono incomplete, l’app può mostrare un arcipelago dimostrativo. L’ordinamento automatico e **Usa pile** possono limitare il rilevamento della posizione delle icone.
 

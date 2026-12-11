@@ -17,16 +17,22 @@
   const rabbitEscapeAngles = [0, -0.5, 0.5, -1.02, 1.02, -1.7, 1.7, Math.PI];
   const landNeighbors = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   const pelicanScale = 0.53, crabScale = 0.43;
-  const pelicanReactionTime = 1.05;
+  const pelicanReactionTime = 1.35;
+  const pelicanTurnRate = 2.45;
+  const pelicanEvasionOffsets = [1.32, 1.65, 1.04, 1.98, 0.76, 2.36];
+  const pelicanCourseHold = 1.7;
   const pelicanType = { type: 'pelican', radius: 16, low: -Infinity, high: -38 };
   const pelicanShadow = { x: 27, y: 38, scaleX: 1.07, scaleY: 0.72 };
   const pelicanBodyOutline = [-18, -2.7, -13, -4.1, -6.5, -6.4, 2, -5.7, 7.8, -5.5,
     11, -4, 25, -1.3, 24.5, 0.4, 17.8, 3.6, 12, 4.3, 7.5, 5.2, 0, 6.1, -9, 4.6, -17.1, 3.2];
   const pelicanWingOutline = [2.2, 0, 5.4, 6, 5.4, 10.1, 3.2, 15.1, 0.9, 19.7,
     -3.2, 24.5, -6.4, 25.9, -8, 24.1, -10.6, 22.4, -12.7, 20.3, -14.1, 17.7, -12.7, 8.6, -6.6, 0];
+  const boatRouteSamples = [0.34, 0.67, 1];
+  const boatCourseOffsets = [0, -0.5, 0.5, -0.98, 0.98, -1.55, 1.55, -2.35, 2.35, Math.PI];
+  const boatTackOffsets = [1.05, 0.77, 1.39, 1.83, -1.05, -0.77, -1.39, -1.83, Math.PI];
   const species = [
     { type: 'boat', enabled: 'sailboats', count: 'sailboatCount', speed: 'sailboatSpeed',
-      initial: 3, limit: 8, radius: 25, low: -Infinity, high: -30, length: 225, rate: 12.5 },
+      initial: 3, limit: 8, radius: 25, low: -Infinity, high: -30, length: 225, rate: 46 },
     { type: 'walker', enabled: 'walkers', count: 'walkerCount', speed: 'walkerSpeed',
       initial: 3, limit: 10, radius: 14, low: 17, high: Infinity, length: 130, rate: 15 },
     { type: 'crab', enabled: 'crabs', count: 'crabCount', speed: 'crabSpeed',
@@ -105,43 +111,54 @@
 
   function sailboat(ctx, palette, item, time, lighting) {
     const stripe = [palette.coral, palette.mint, palette.yellow, palette.deepBlue][item.variant];
-    const trim = (item.clickPose || 0) * (item.clickSide || 1) * 0.064;
     const wave = item.waveDrift;
-    const floating = wave?.resting == null || wave.returning;
-    item.drawnRoll = (floating ? 0.055 * Math.sin(time * 1.65 + item.phase) : 0.12) + trim + (wave?.lean || 0);
-    item.sailScale = wave ? 0.40 + 0.60 * Math.abs(Math.cos(wave.heading)) : 1;
-    shadow(ctx, palette, 17, 4, item.facing * 3);
-    if (wave) {
-      // The hull and wake follow the path in the horizontal plane. The mast
-      // stands up through that plane, so it only heels when the boat rocks.
-      ctx.save();
-      ctx.rotate(wave.heading);
-    } else {
-      ctx.scale(item.facing, 1);
-      ctx.rotate(item.drawnRoll);
+    const heading = wave?.heading ?? item.heading;
+    const pace = wave ? (wave.resting == null || wave.returning ? 1 : 0) : (item.sailPace || 0);
+    const apparent = Math.cos(heading);
+    const projectedWind = Math.sin(heading) * 0.16;
+    item.drawnHeading = heading;
+    item.drawnRoll = 0.045 * Math.sin(time * 1.65 + item.phase) + (item.sailHeel || 0) + (wave?.lean || 0);
+    item.sailScale = 0.42 + 0.58 * Math.abs(apparent);
+    item.sailBow = (apparent + projectedWind) / item.sailScale;
+    item.sailStern = (-apparent + projectedWind) / item.sailScale;
+
+    // Draw the waterline in the plane of travel and keep the mast upright.
+    ctx.save();
+    ctx.rotate(heading);
+    shadow(ctx, palette, 17, 5, 3);
+    if (pace > 0) {
+      const wake = Math.min(1, pace * 1.25) * (0.52 + 0.16 * Math.sin(time * 1.8 + item.phase));
+      const alpha = ctx.globalAlpha;
+      ctx.globalAlpha = alpha * wake;
+      const length = Math.min(1, pace) * 12;
+      stroke(ctx, palette.linen, 0.95, [-19 - length, -6.5, -21, -4.5, -13, -2.8]);
+      stroke(ctx, palette.linen, 0.85, [-19 - length, 6.5, -21, 4.5, -13, 2.8]);
+      ctx.globalAlpha = alpha;
     }
-    if (floating) {
-      const wake = 0.62 + 0.26 * Math.sin(time * 1.8 + item.phase);
-      ctx.globalAlpha *= 0.47 * wake;
-      stroke(ctx, palette.linen, 1.1, [-27, 4, -18, 3, -13, 2]);
-      stroke(ctx, palette.linen, 0.9, [-20, 7, -13, 6, -9, 4]);
-      ctx.globalAlpha /= 0.47 * wake;
-    }
-    fill(ctx, palette.ink, [-15, 0, 17, -2, 12, 4, 6, 6, -11, 6]);
-    fill(ctx, stripe, [-15, 0, 17, -2, 12, 2, -12, 3]);
-    if (wave) {
-      ctx.restore();
-      ctx.scale(item.facing * item.sailScale, 1);
-      ctx.rotate(item.drawnRoll);
-    }
-    stroke(ctx, palette.wood, 1.15, [0, 0, 0, -27]);
-    const flutter = trim * 22;
-    fill(ctx, palette.cream, [-1, -26, -1, -5, -12 + flutter, -4]);
-    fill(ctx, palette.linen, [-1, -18, -1, -5, -9 + flutter * 0.78, -4]);
-    fill(ctx, stripe, [1, -20, 13 + flutter, -4, 1, -5]);
-    fill(ctx, palette.cream, [1, -12, 9.5, -8.7, 11, -6.5, 1, -8.2]);
-    fill(ctx, stripe, [0.6, -27, 5.8, -27 - Math.sin(time * 4 + item.phase), 0.6, -24]);
-    if (lighting.night > 0.22) ellipse(ctx, palette.yellow, 10, 0, 1.3, 1.3);
+    fill(ctx, palette.ink, [-15, -4, -7, -5.7, 5, -5, 17, 0, 5, 5, -7, 5.7, -15, 4]);
+    fill(ctx, stripe, [-14, -3.1, -6.4, -4.65, 5, -3.9, 15, 0, 5, 3.9, -6.4, 4.65, -14, 3.1]);
+    fill(ctx, palette.linen, [-11.5, -1.65, -5.5, -2.5, 4.5, -1.8, 11.5, 0,
+      4.5, 1.8, -5.5, 2.5, -11.5, 1.65]);
+    if (lighting.night > 0.22) ellipse(ctx, palette.yellow, 10.5, 0, 1.2, 1.2);
+    ctx.restore();
+
+    ctx.rotate(item.drawnRoll);
+    ctx.scale(item.sailScale, 1);
+    stroke(ctx, palette.wood, 1.38, [0, 0, 0, -27]);
+    const flutter = Math.sin(time * 4 + item.phase) * 0.48;
+    const stern = (12 + flutter) * item.sailStern;
+    const bow = (13 - flutter) * item.sailBow;
+    fill(ctx, palette.cream, [-0.5, -26, -0.5, -5, stern, -4]);
+    fill(ctx, palette.linen, [-0.5, -18, -0.5, -5, stern * 0.73, -4]);
+    fill(ctx, stripe, [0.5, -20, bow, -4, 0.5, -5]);
+    fill(ctx, palette.cream, [0.5, -12, bow * 0.7, -8.7, bow * 0.85, -6.5, 0.5, -8.2]);
+    fill(ctx, stripe, [0.4, -27, -5.8 * item.sailBow, -27 - flutter, 0.4, -24]);
+  }
+
+  function boatPoint(item, dx, dy) {
+    const heading = item.drawnHeading ?? item.heading ?? 0;
+    const cosine = Math.cos(heading), sine = Math.sin(heading);
+    return { forward: cosine * dx + sine * dy, across: cosine * dy - sine * dx };
   }
 
   // A broad wing has rounded coverts and individually visible dark primaries at its tip.
@@ -195,11 +212,10 @@
       ? Math.sin(reaction.age * 11) * ramp(0, 0.16, reaction.age) * (1 - ramp(0.36, 0.84, reaction.age))
       : 0;
     const beat = clamp(Math.sin(rhythm * 48) * effort + startledBeat, -1, 1);
-    const dodge = reaction ? reaction.side * reaction.strength : 0;
-    const bank = item.flightBank + 0.16 * dodge + (item.near ? 0.05 * Math.sin(time * 2 + item.flightOffset * tau) : 0);
+    const bank = item.flightBank + (item.near ? 0.05 * Math.sin(time * 2 + item.flightOffset * tau) : 0);
     const spread = 1 - 0.20 * Math.abs(beat);
     item.flightBob = beat * 0.75 * pelicanScale;
-    item.drawnHeading = item.flightHeading + dodge * 0.13;
+    item.drawnHeading = item.flightHeading;
     item.leftSpan = spread * (0.87 - bank);
     item.rightSpan = spread * (0.94 + bank);
     item.leftSweep = -0.015 - beat * 0.11;
@@ -307,7 +323,7 @@
     const span = across < 0 ? -item.leftSpan : item.rightSpan;
     const sweep = across < 0 ? item.leftSweep : item.rightSweep;
     const wingY = across / span;
-    const tolerance = shadowOnly ? 3.5 : 6;
+    const tolerance = shadowOnly ? 5 : 10;
     if (!outlineHit(pelicanBodyOutline, front, across, tolerance)
         && !outlineHit(pelicanWingOutline, front - sweep * wingY, wingY, tolerance)) return null;
     return Math.abs(across) < 1 ? item.variant % 2 * 2 - 1 : -Math.sign(across);
@@ -1172,20 +1188,33 @@
     }
 
     function animatePelican(item, time, delta, settings, surge) {
-      const speed = fraction(settings.pelicanSpeed, 35) * 59 * item.speedFactor;
+      const effects = birdEffects(settings);
+      if (!surge) item.evadedWave = false;
+      else if (surge.warning && !item.evadedWave
+          && Math.abs(-terrain(item.flightX, item.flightY) - surge.crest) < 31) {
+        setPelicanEvasion(item, item.variant % 2 ? 1 : -1, true, settings);
+        item.evadedWave = true;
+      }
+      if (item.flightReaction) {
+        const reaction = item.flightReaction;
+        reaction.age = time - reaction.start;
+        if ((!effects && !reaction.fromWave) || reaction.age >= pelicanReactionTime) item.flightReaction = null;
+      }
+      const cruising = pelicanSpeed(item, settings);
+      const speed = item.flightReaction ? pelicanEvasionSpeed(cruising, item.flightReaction.age) : cruising;
       if (speed > 0) {
         item.travelHeading += (item.turnBias || 0) * delta;
         if (time >= item.steerAt) {
           choosePelicanCourse(item, time, speed);
           item.steerAt = time + .19 + random(item.salt + 8) * .13;
         }
-        const difference = item.steering - item.flightHeading;
-        const turn = Math.atan2(Math.sin(difference), Math.cos(difference));
-        item.flightHeading += clamp(turn, -delta * 2.45, delta * 2.45);
+        const turn = flightTurn(item.flightHeading, item.steering);
+        item.flightHeading += clamp(turn, -delta * pelicanTurnRate, delta * pelicanTurnRate);
         const leaning = clamp(turn * 0.32, -0.15, 0.15);
         item.flightBank += (leaning - item.flightBank) * Math.min(1, delta * 4);
-        const x = item.flightX + Math.cos(item.flightHeading) * speed * delta;
-        const y = item.flightY + Math.sin(item.flightHeading) * speed * delta;
+        const distance = speedInPelicanTurn(speed, turn) * delta;
+        const x = item.flightX + Math.cos(item.flightHeading) * distance;
+        const y = item.flightY + Math.sin(item.flightHeading) * distance;
         if (inHabitat(x, y, pelicanType, terrain)) {
           item.flightX = x;
           item.flightY = y;
@@ -1193,26 +1222,6 @@
       }
       item.x = item.flightX;
       item.y = item.flightY;
-      const effects = birdEffects(settings);
-      if (!surge) item.evadedWave = false;
-      else if (surge.warning && !item.evadedWave && !item.flightReaction && Number.isFinite(item.drawnHeading)
-          && Math.abs(-terrain(item.x, item.y) - surge.crest) < 31) {
-        setPelicanEvasion(item, item.variant % 2 ? 1 : -1, true);
-        item.evadedWave = true;
-      }
-      const reaction = item.flightReaction;
-      if (reaction) {
-        reaction.age = time - reaction.start;
-        if ((!effects && !reaction.fromWave) || reaction.age >= pelicanReactionTime) item.flightReaction = null;
-        else {
-          reaction.strength = ramp(0, 0.26, reaction.age) * (1 - ramp(0.28, pelicanReactionTime, reaction.age));
-          const x = item.x + reaction.dx * reaction.strength, y = item.y + reaction.dy * reaction.strength;
-          if (inHabitat(x, y, pelicanType, terrain)) {
-            item.x = x;
-            item.y = y;
-          }
-        }
-      }
       item.near = effects && pointer && Math.hypot(item.x - pointer.x, item.y - pointer.y) < 20;
       posePelican(item, time);
       return inHabitat(item.x, item.y, pelicanType, terrain);
@@ -1229,15 +1238,59 @@
       return age >= 1 ? 0 : ramp(0, 0.26, age) * (1 - ramp(0.40, 1, age));
     }
 
-    function setPelicanEvasion(item, side, fromWave) {
-      const sine = Math.sin(item.drawnHeading), cosine = Math.cos(item.drawnHeading);
-      item.flightReaction = { start: lastTime, age: 0, strength: 0, side, dx: 0, dy: 0, fromWave };
-      for (const direction of [side, -side]) {
-        const moveX = -sine * direction * 13, moveY = cosine * direction * 13;
-        if (!inHabitat(item.x + moveX, item.y + moveY, item.type, terrain)) continue;
-        Object.assign(item.flightReaction, { side: direction, dx: moveX, dy: moveY });
-        break;
+    function pelicanSpeed(item, settings) {
+      return fraction(settings.pelicanSpeed, 35) * 59 * item.speedFactor;
+    }
+
+    function flightTurn(heading, target) {
+      return Math.atan2(Math.sin(target - heading), Math.cos(target - heading));
+    }
+
+    function speedInPelicanTurn(speed, turn) {
+      return speed * (1 - 0.33 * ramp(0.3, 1.4, Math.abs(turn)));
+    }
+
+    function pelicanEvasionSpeed(cruising, age) {
+      const push = ramp(0, 0.18, age) * (1 - ramp(0.7, pelicanReactionTime, age));
+      return cruising + Math.max(cruising * 0.16, 43 - cruising) * push;
+    }
+
+    function pelicanTurnClearance(item, target, cruising) {
+      let x = item.flightX, y = item.flightY, heading = item.flightHeading;
+      const probes = 20;
+      const step = pelicanCourseHold / probes;
+      for (let index = 0; index < probes; index++) {
+        const turn = flightTurn(heading, target);
+        heading += clamp(turn, -step * pelicanTurnRate, step * pelicanTurnRate);
+        const speed = pelicanEvasionSpeed(cruising, (index + 1) * step);
+        const distance = speedInPelicanTurn(speed, turn) * step;
+        x += Math.cos(heading) * distance;
+        y += Math.sin(heading) * distance;
+        if (!inHabitat(x, y, pelicanType, terrain)) return index * step;
       }
+      return flyClear(x, y, heading, Math.max(50, cruising * 2.15)) ? Infinity : pelicanCourseHold;
+    }
+
+    function setPelicanEvasion(item, side, fromWave, settings) {
+      const cruising = pelicanSpeed(item, settings);
+      const heading = item.flightHeading;
+      let target = heading + side * pelicanEvasionOffsets[0], best = -1;
+      for (const offset of pelicanEvasionOffsets) {
+        for (const direction of [side, -side]) {
+          const candidate = heading + direction * offset;
+          const clearance = pelicanTurnClearance(item, candidate, cruising);
+          if (clearance <= best) continue;
+          target = candidate;
+          best = clearance;
+          if (best === Infinity) break;
+        }
+        if (best === Infinity) break;
+      }
+      item.travelHeading = item.steering = target;
+      item.turnBias = 0;
+      item.modeAt = lastTime + 4.6;
+      item.steerAt = lastTime + pelicanCourseHold;
+      item.flightReaction = { start: lastTime, age: 0, fromWave };
     }
 
     function beginGroundEscape(item, x, y, surge) {
@@ -1343,56 +1396,119 @@
       return item.waveOpacity > 0 && clear(item.x, item.y);
     }
 
-    function rejoinBoat(item, wave, time) {
-      const { type, route } = item;
-      const along = Math.cos(item.phase) * route.length / 2;
-      const across = Math.sin(item.phase) * 3.5;
-      const oldX = route.x + route.dx * along - route.dy * across;
-      const oldY = route.y + route.dy * along + route.dx * across;
-      if (Math.hypot(oldX - wave.x, oldY - wave.y) < 1.5 && inHabitat(oldX, oldY, type, terrain)) return true;
-      if (time < (wave.nextBerthCheck ?? 0)) return false;
-      wave.nextBerthCheck = time + 0.8;
-      for (const length of [type.length * 0.74, type.length * 0.41, 30, 12]) {
-        for (const offset of [0, -0.55, 0.55, -1.05, 1.05, -Math.PI / 2, Math.PI / 2, Math.PI]) {
-          const direction = wave.heading + offset;
-          const dx = Math.cos(direction), dy = Math.sin(direction);
-          const candidate = { x: wave.x + dx * length / 2, y: wave.y + dy * length / 2, length, dx, dy };
-          if (!routeFits(candidate, type, type.low, type.radius)) continue;
-          item.route = candidate;
-          item.phase = Math.PI;
+    function boatWaterAhead(item, heading, distance) {
+      const dx = Math.cos(heading) * distance, dy = Math.sin(heading) * distance;
+      for (const fraction of boatRouteSamples) {
+        if (!inHabitat(item.x + dx * fraction, item.y + dy * fraction, item.type, terrain)) return false;
+      }
+      return true;
+    }
+
+    function chooseBoatCourse(item, direction, offsets, span, side = 1) {
+      for (const range of [span, span * 0.56, 15]) {
+        for (const offset of offsets) {
+          const course = direction + offset * side;
+          if (!boatWaterAhead(item, course, range)) continue;
+          item.course = course;
+          item.courseRemaining = Math.max(8, range * 0.78);
           return true;
         }
       }
       return false;
     }
 
-    function boatDrift(item, time, delta, surge) {
+    function initBoat(item, speed) {
+      const { phase, route } = item;
+      const along = Math.cos(phase) * route.length / 2;
+      const across = Math.sin(phase) * 3.5;
+      item.x = route.x + route.dx * along - route.dy * across;
+      item.y = route.y + route.dy * along + route.dx * across;
+      const direction = Math.atan2(route.dy, route.dx);
+      item.heading = direction + (Math.sin(phase) > 0 ? Math.PI : 0);
+      item.course = item.heading;
+      item.courseRemaining = route.length * 0.65;
+      if (speed > 0) {
+        const spread = random(seed + Math.floor(item.x * 17 + item.y * 11)) - 0.5;
+        chooseBoatCourse(item, item.heading + spread * 2.25, boatCourseOffsets, route.length * 0.62);
+        item.heading = item.course;
+      }
+    }
+
+    function boatDrift(item, delta, surge) {
       const wave = item.waveDrift;
       const clear = (x, y) => open(x, y, item.type.radius);
       window.BeachSurge.carry(wave, surge, delta, terrain, clear);
       item.x = wave.x;
       item.y = wave.y;
-      const forward = Math.cos(wave.heading);
-      if (Math.abs(forward) > 0.16) item.facing = Math.sign(forward);
-      if (wave.done && rejoinBoat(item, wave, time)) item.waveDrift = null;
+      item.heading = wave.heading;
+      if (wave.done && inHabitat(item.x, item.y, item.type, terrain)) {
+        item.waveDrift = null;
+        item.course = item.heading;
+        item.courseRemaining = 0;
+      }
       return clear(item.x, item.y);
+    }
+
+    function sail(item, time, delta, settings, surge) {
+      if (item.waveDrift) return boatDrift(item, delta, surge);
+      const { type } = item;
+      const setting = fraction(settings[type.speed], 50);
+      const speed = setting > 0 ? 9 + type.rate * setting : 0;
+      if (item.heading == null || (!inHabitat(item.x, item.y, type, terrain)
+        && !inHabitat(item.x, item.y, type, routeTerrain))) initBoat(item, speed);
+      if (!surge) item.waveProbe = null;
+      else if (item.waveProbe !== Math.floor(surge.progress * 18)
+        && window.BeachSurge.intercepts(surge, terrain(item.x, item.y))) {
+        item.waveProbe = Math.floor(surge.progress * 18);
+        const wave = window.BeachSurge.capture(surge, item.x, item.y, terrain,
+          (x, y) => open(x, y, type.radius), -31, 29);
+        if (wave) {
+          wave.heading = item.heading;
+          item.waveDrift = wave;
+          return boatDrift(item, delta, surge);
+        }
+      }
+
+      const span = Math.max(item.route.length * 0.60, speed * 2.3);
+      if (item.tackSide != null && chooseBoatCourse(item, item.heading, boatTackOffsets, span, item.tackSide)) {
+        item.tackSide = null;
+      }
+      const lookAhead = Math.min(Math.max(15, speed * 1.22), Math.max(item.courseRemaining, 11));
+      if (speed && (item.courseRemaining <= 0 || !boatWaterAhead(item, item.course, lookAhead))) {
+        // Choose a series of longer legs in open water, and replan as the coast approaches.
+        const variation = random(item.variant * 1177 + Math.floor(time * 11) + seed);
+        const preferred = item.courseRemaining > 0 ? item.heading : item.heading + (variation - 0.5) * 1.1;
+        chooseBoatCourse(item, preferred, boatCourseOffsets, span);
+      }
+      const difference = item.course - item.heading;
+      const turn = Math.atan2(Math.sin(difference), Math.cos(difference));
+      const change = clamp(turn, -delta * 1.58, delta * 1.58);
+      item.heading += change;
+      const targetHeel = clamp(turn * 0.12, -0.12, 0.12);
+      item.sailHeel = (item.sailHeel || 0) + (targetHeel - (item.sailHeel || 0)) * Math.min(1, delta * 4);
+      const distance = speed * delta * (0.62 + 0.38 * Math.max(0, Math.cos(turn)));
+      const x = item.x + Math.cos(item.heading) * distance;
+      const y = item.y + Math.sin(item.heading) * distance;
+      item.sailPace = 0;
+      if (distance > 0 && inHabitat(x, y, type, terrain)) {
+        item.x = x;
+        item.y = y;
+        item.courseRemaining -= distance;
+        item.sailPace = speed / 35;
+      }
+      return inHabitat(item.x, item.y, type, terrain);
     }
 
     function animate(item, time, delta, settings, surge) {
       const { type, route } = item;
-      const isBoat = type.type === 'boat';
-      if (isBoat && item.waveDrift) {
-        item.clickPose = clickPose(item, time, Number(settings.interactiveEffects ?? 1) !== 0);
-        return boatDrift(item, time, delta, surge);
-      }
+      if (type.type === 'boat') return sail(item, time, delta, settings, surge);
       const speed = fraction(settings[type.speed], 50);
       const turning = -Math.sin(item.phase);
       const footSpeed = type.rate * speed * 1.65;
       item.phase = (item.phase + delta * footSpeed * 2 / route.length) % tau;
       item.gait = (item.gait + delta * speed * 10 * (0.2 + 0.8 * Math.abs(turning))) % tau;
       if (Math.abs(turning * route.dx) > 0.11) item.facing = Math.sign(turning * route.dx);
-      const acrossReach = type.type === 'boat' ? 3.5 : 2;
-      const across = Math.sin(item.phase) * acrossReach;
+      const across = Math.sin(item.phase) * 2;
       const along = Math.cos(item.phase) * route.length / 2;
       let x = route.x + route.dx * along - route.dy * across;
       let y = route.y + route.dy * along + route.dx * across;
@@ -1426,35 +1542,13 @@
         }
       }
       let reactX = item.reactX, reactY = item.reactY;
-      if (isBoat) {
-        const boatX = item.x ?? x, boatY = item.y ?? y;
-        if (!surge) item.waveProbe = null;
-        else if (item.waveProbe !== Math.floor(surge.progress * 18)
-          && window.BeachSurge.intercepts(surge, terrain(boatX, boatY))) {
-          item.waveProbe = Math.floor(surge.progress * 18);
-          const wave = window.BeachSurge.capture(surge, boatX, boatY, terrain, (px, py) => open(px, py, type.radius), -31, 29);
-          if (wave) {
-            const forward = -Math.sin(item.phase) * route.length / 2;
-            const lateral = Math.cos(item.phase) * acrossReach;
-            const dx = route.dx * forward - route.dy * lateral;
-            const dy = route.dy * forward + route.dx * lateral;
-            wave.heading = Math.atan2(dy, dx);
-            item.waveDrift = wave;
-            return boatDrift(item, time, delta, surge);
-          }
-        }
-      } else if (type.type === 'crab' && item.clickPose) {
+      if (type.type === 'crab' && item.clickPose) {
         reactX += route.dx * item.clickPose * item.clickSide * 4.5;
         reactY += route.dy * item.clickPose * item.clickSide * 4.5;
       }
       if (inHabitat(x + reactX, y + reactY, type, terrain)) {
         x += reactX;
         y += reactY;
-      }
-      if (isBoat) {
-        item.x = x;
-        item.y = y;
-        return inHabitat(x, y, type, terrain);
       }
       return placeGroundActor(item, x, y, time);
     }
@@ -1631,7 +1725,7 @@
         if (side == null) continue;
         return () => {
           if (!drawnPelicans.includes(item) || !open(x, y, 0)) return false;
-          if (!item.flightReaction) setPelicanEvasion(item, side, false);
+          setPelicanEvasion(item, side, false, settings);
           return true;
         };
       }
@@ -1654,23 +1748,28 @@
       if (item.type.type === 'walker') return Math.abs(dx) <= 10 && dy >= -22 && dy <= 6;
       if (item.type.type === 'crab') return (dx / 7) ** 2 + ((dy + 1) / 5) ** 2 <= 1;
       if (item.type.type === 'boat') {
+        const { forward, across } = boatPoint(item, dx, dy);
+        const hull = (forward / 22) ** 2 + (across / 9) ** 2 <= 1;
         const roll = item.drawnRoll || 0;
-        const horizontal = dx * item.facing / (item.sailScale || 1);
-        const front = Math.cos(roll) * horizontal + Math.sin(roll) * dy;
-        const altitude = -Math.sin(roll) * horizontal + Math.cos(roll) * dy;
-        const heading = item.waveDrift?.heading;
-        const hullX = heading == null ? front : Math.cos(heading) * dx + Math.sin(heading) * dy;
-        const hullY = heading == null ? altitude : -Math.sin(heading) * dx + Math.cos(heading) * dy;
-        const hull = (hullX / 20) ** 2 + ((hullY - 1) / 8) ** 2 <= 1;
-        return hull || (altitude >= -28 && altitude <= 0 && Math.abs(front) < 4 + (altitude + 28) * 0.47);
+        const acrossSail = Math.cos(roll) * dx + Math.sin(roll) * dy;
+        const altitude = -Math.sin(roll) * dx + Math.cos(roll) * dy;
+        const left = Math.min(0, 13 * item.sailBow, 12 * item.sailStern) * item.sailScale;
+        const right = Math.max(0, 13 * item.sailBow, 12 * item.sailStern) * item.sailScale;
+        const height = clamp((altitude + 28) / 23, 0, 1);
+        return hull || (altitude >= -30 && altitude <= 1
+          && acrossSail >= left * height - 4.5 && acrossSail <= right * height + 4.5);
       }
       return false;
     }
 
     function objectShadowHit(item, x, y) {
       const kind = item.type.type;
-      const offset = kind === 'boat' ? 3 * item.facing : kind === 'walker' ? 1.5 * item.facing : kind === 'lighthouse' ? 6 : 0;
-      const radius = kind === 'boat' || kind === 'lighthouse' ? 17 : kind === 'walker' ? 6.5
+      if (kind === 'boat') {
+        const { forward, across } = boatPoint(item, x - item.x, y - item.y);
+        return ((forward - 3) / 19.5) ** 2 + ((across - 2) / 7) ** 2 <= 1;
+      }
+      const offset = kind === 'walker' ? 1.5 * item.facing : kind === 'lighthouse' ? 6 : 0;
+      const radius = kind === 'lighthouse' ? 17 : kind === 'walker' ? 6.5
         : kind === 'rabbit' ? 4.2 * item.size : kind === 'crab' ? 3.5 : 0;
       if (radius <= 0) return false;
       const dx = x - item.x - offset, dy = y - item.y - (item.sink || 0) - 2;
@@ -1691,7 +1790,10 @@
             item.direction *= -1;
             item.clickedAt = lastTime;
           } else if (item.type.type === 'rabbit') startleRabbit(item, x, y);
-          else if (item.clickedAt == null || lastTime - item.clickedAt > 0.95) {
+          else if (item.type.type === 'boat') {
+            const { across } = boatPoint(item, x - item.x, y - item.y);
+            item.tackSide = across > 0.6 ? -1 : across < -0.6 ? 1 : item.variant % 2 ? 1 : -1;
+          } else if (item.clickedAt == null || lastTime - item.clickedAt > 0.95) {
             item.clickedAt = lastTime;
             item.clickSide = Math.sign(x - item.x) || item.facing || 1;
           }

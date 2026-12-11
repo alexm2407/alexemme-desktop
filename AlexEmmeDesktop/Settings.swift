@@ -289,7 +289,7 @@ struct DesktopSettingsView: View {
             "Mostra la Scrivania con il gesto del trackpad o con la scorciatoia di macOS, poi fai clic direttamente sullo sfondo. Se il clic richiama le finestre, apri Impostazioni di Sistema → Scrivania e Dock. Per «Fai clic sullo sfondo per mostrare la scrivania», scegli «Solo in Stage Manager» e tieni Stage Manager disattivato."
         ]),
         ("Interagisci con la spiaggia", [
-            "Nel tema AlexEmme Beach, attiva «Effetti del puntatore» in «Preset e prestazioni». Fai clic sul mare per creare increspature o su un oggetto, anche sulla sua ombra visibile, per vedere la sua reazione. Per gli uccelli puoi attivare «Reazione degli uccelli al clic» in «Animali e passeggiatori».",
+            "Nel tema AlexEmme Beach, attiva «Effetti del puntatore» in «Preset e prestazioni». Fai clic sul mare per creare increspature o su un oggetto, anche sulla sua ombra visibile, per vedere la sua reazione. Per gli uccelli puoi attivare «Reazione degli uccelli al clic» in «Animali e passeggiatori». Un clic su un veliero, una canoa o un pellicano avvia una virata graduale verso una nuova rotta.",
             "Un clic sulla palma fa oscillare le fronde e la loro ombra. Tre clic rapidi consecutivi sulla stessa palma fanno cadere le noci di cocco. Se cadono in mare, vedrai schizzi e cerchi sull’acqua. Un clic sul faro inverte il senso di rotazione della luce.",
             "I conigli si incontrano e si riproducono. Quando la colonia raggiunge il massimo impostato, fino a 15 esemplari, torna gradualmente a due. Vicino alla riva puoi vedere i granchi e le razze. Al largo puoi scorgere pinne di squalo e pesci che saltano."
         ]),

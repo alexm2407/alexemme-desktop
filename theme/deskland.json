@@ -525,7 +525,7 @@
             "Sì"
           ],
           "default": 1,
-          "hint": "Gabbiani e pellicani battono le ali e cambiano brevemente direzione quando ci fai clic. Richiede gli effetti del puntatore attivi."
+          "hint": "I gabbiani reagiscono con un battito d’ali. Al clic, i pellicani virano e proseguono sulla nuova rotta. Richiede gli effetti del puntatore attivi."
         },
         {
           "key": "alligators",

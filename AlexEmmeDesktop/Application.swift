@@ -55,7 +55,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
             updateWallpaperMenu()
             connect(model, renderer)
             renderer.setAutomaticPauseEnabled(model.automaticPause)
-            desktopInput.setSuspended(true)
+            desktopInput.setWallpaperActive(true)
             renderer.start(settings: model.rendererValues)
             desktopInput.setEnabled(model.finderEnabled)
         } catch {
@@ -268,6 +268,7 @@ final class DesktopApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
     @objc private func toggleWallpaper() {
         guard let host, let settings else { return }
         wallpaperActive.toggle()
+        desktopInput.setWallpaperActive(wallpaperActive)
         if wallpaperActive {
             host.setManuallyPaused(manuallyPaused)
             host.start(settings: settings.rendererValues)
